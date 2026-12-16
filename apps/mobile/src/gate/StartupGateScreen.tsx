@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { AppPolicy, AuthSession } from '@mathquest/shared';
 import { Copy, KeyRound, Loader2, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
 import { localStore } from '../storage/localStore';
@@ -100,13 +100,15 @@ export function StartupGateScreen({
   // One-time recovery code modal
   const [recoveryModal, setRecoveryModal] = useState<RecoveryModalState | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const onAuthenticatedRef = useRef(onAuthenticated);
+  onAuthenticatedRef.current = onAuthenticated;
 
   async function finalizeAuthentication(session: AuthSession): Promise<void> {
     await activeStore.saveSession(session);
     if (activeStore === localStore && typeof indexedDB !== 'undefined') {
       await useAppStore.getState().loadUserData(session);
     }
-    onAuthenticated(session);
+    onAuthenticatedRef.current(session);
   }
 
   useEffect(() => {
@@ -133,7 +135,7 @@ export function StartupGateScreen({
           await useAppStore.getState().loadUserData(decision.session);
         }
         if (!cancelled) {
-          onAuthenticated(decision.session);
+          onAuthenticatedRef.current(decision.session);
         }
         return;
       }
@@ -158,7 +160,7 @@ export function StartupGateScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeStore, api, appVersionCode, onAuthenticated]);
+  }, [activeStore, api, appVersionCode]);
 
   const switchTab = (nextTab: AuthTab) => {
     setTab(nextTab);
@@ -183,6 +185,16 @@ export function StartupGateScreen({
       const session = buildAuthSession(response.token, response.user);
       await finalizeAuthentication(session);
     } catch (error) {
+      const isTransientNetworkError =
+        error instanceof GateApiError && (error.isNetworkError || error.isTimeout);
+
+      if (isTransientNetworkError) {
+        setErrorMessage(
+          extractErrorMessage(error, 'Koneksi terganggu. Silakan periksa internet kamu dan coba lagi.'),
+        );
+        return;
+      }
+
       const nextAttempts = failedLoginAttempts + 1;
       setFailedLoginAttempts(nextAttempts);
 

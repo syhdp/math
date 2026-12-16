@@ -312,4 +312,119 @@ describe('AutoCloseScreen & StartupGateScreen UI', () => {
     expect(screen.getByLabelText(/Username atau Email/i)).toHaveValue('siti_pintar');
     expect(onAuthenticated).not.toHaveBeenCalled();
   });
+
+  it('StartupGateScreen does not reset gate or discard form state when parent re-renders with a new inline onAuthenticated callback', async () => {
+    const store = createMemoryGateStore({ session: null, policy: null });
+    const fetchPolicy = vi.fn().mockResolvedValue(makePolicy());
+    const login = vi.fn().mockResolvedValue({
+      token: 'jwt-re-render',
+      user: {
+        userId: 'user-1',
+        username: 'budi',
+        displayName: 'Budi',
+      },
+    });
+    const api = createMockApi({ fetchPolicy, login });
+
+    const firstCb = vi.fn();
+    const secondCb = vi.fn();
+
+    const { rerender } = render(
+      <StartupGateScreen
+        onAuthenticated={(session) => firstCb(session)}
+        gateApi={api}
+        store={store}
+      />,
+    );
+
+    const identifierInput = await screen.findByLabelText(/Username atau Email/i);
+    fireEvent.change(identifierInput, { target: { value: 'budi' } });
+    expect(fetchPolicy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StartupGateScreen
+        onAuthenticated={(session) => secondCb(session)}
+        gateApi={api}
+        store={store}
+      />,
+    );
+
+    expect(fetchPolicy).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(/Username atau Email/i)).toHaveValue('budi');
+
+    fireEvent.change(screen.getByLabelText(/Kata Sandi/i), { target: { value: 'rahasia123' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Masuk$/i }));
+    });
+
+    expect(firstCb).not.toHaveBeenCalled();
+    expect(secondCb).toHaveBeenCalledTimes(1);
+  });
+
+  it('StartupGateScreen does not count network or timeout errors toward the 5-attempt password lockout', async () => {
+    const store = createMemoryGateStore({ session: null, policy: null });
+    const login = vi
+      .fn()
+      .mockRejectedValueOnce(new GateApiError('Gagal terhubung ke server.', { isNetworkError: true }))
+      .mockRejectedValueOnce(new GateApiError('Permintaan melebihi batas waktu.', { isTimeout: true }))
+      .mockRejectedValueOnce(new GateApiError('Gagal terhubung ke server.', { isNetworkError: true }))
+      .mockRejectedValueOnce(new GateApiError('Permintaan melebihi batas waktu.', { isTimeout: true }))
+      .mockRejectedValueOnce(new GateApiError('Gagal terhubung ke server.', { isNetworkError: true }))
+      .mockRejectedValueOnce(
+        new GateApiError('Username atau kata sandi salah.', {
+          status: 401,
+          isNetworkError: false,
+          isTimeout: false,
+        }),
+      )
+      .mockResolvedValueOnce({
+        token: 'jwt-recovered',
+        user: {
+          userId: 'user-2',
+          username: 'ani',
+          displayName: 'Ani',
+        },
+      });
+    const api = createMockApi({
+      fetchPolicy: vi.fn().mockResolvedValue(makePolicy()),
+      login,
+    });
+    const onAuthenticated = vi.fn();
+
+    render(
+      <StartupGateScreen
+        onAuthenticated={onAuthenticated}
+        gateApi={api}
+        store={store}
+      />,
+    );
+
+    const identifierInput = await screen.findByLabelText(/Username atau Email/i);
+    const passwordInput = screen.getByLabelText(/Kata Sandi/i);
+    const submitButton = screen.getByRole('button', { name: /^Masuk$/i });
+
+    fireEvent.change(identifierInput, { target: { value: 'ani' } });
+    fireEvent.change(passwordInput, { target: { value: 'sandi123' } });
+
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        fireEvent.click(submitButton);
+      });
+      expect(screen.queryByRole('button', { name: 'Tutup Aplikasi Sekarang' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Sisa percobaan/i)).not.toBeInTheDocument();
+    }
+
+    // 1st real auth error should still have 4 remaining attempts (5 - 1)
+    await act(async () => {
+      fireEvent.click(submitButton);
+    });
+    expect(await screen.findByText(/Sisa percobaan: 4 dari 5/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tutup Aplikasi Sekarang' })).not.toBeInTheDocument();
+
+    // Retry once online & valid succeeds
+    await act(async () => {
+      fireEvent.click(submitButton);
+    });
+    expect(onAuthenticated).toHaveBeenCalledTimes(1);
+  });
 });
