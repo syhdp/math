@@ -494,4 +494,57 @@ describe('Task 10: Mode Arena Mini-Games & Root Application Shell', () => {
       expect(challenge.explanation.length).toBeGreaterThan(10);
     }
   });
+
+  it('generateErrorHunterChallenge steps never contain bare \\times outside $...$ delimiters', () => {
+    for (const worldId of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w12']) {
+      const worldTopics = TOPICS.filter((t) => t.worldId === worldId);
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const challenge = generateErrorHunterChallenge(worldTopics, seed);
+        for (const text of [challenge.problemPrompt, ...challenge.steps, challenge.explanation]) {
+          const outsideMath = text.replace(/\$[^$]*\$/g, '');
+          expect(outsideMath).not.toMatch(/\\times/);
+        }
+      }
+    }
+  });
+
+  it('SpeedRushGame shuffles multi-world placed_out pool by seed instead of always starting at w1-c1-t1', () => {
+    const placementResult: PlacementResult = {
+      targetWorldNumber: 6,
+      recommendedZone: 'petualang',
+      placedOutTopicIds: TOPICS.filter((t) =>
+        ['w1', 'w2', 'w3', 'w4', 'w5'].includes(t.worldId),
+      ).map((t) => t.id),
+      remedialTopicIds: [],
+    };
+    const progressMap: Record<string, TopicProgress> = {};
+    for (const rec of buildPlacementProgressRecords('u-placed-speed', placementResult)) {
+      progressMap[rec.topicId] = rec;
+    }
+    const multiWorldPool = selectArenaTopics(progressMap);
+    const firstTopicIds: string[] = [];
+
+    for (let seed = 1; seed <= 8; seed += 1) {
+      const { unmount } = render(
+        <ZoneProvider zone="petualang">
+          <SpeedRushGame
+            topics={multiWorldPool}
+            zone="petualang"
+            durationSeconds={60}
+            seed={seed}
+            onComplete={vi.fn()}
+            onExit={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      const topicId = screen.getByTestId('speed-rush-game').getAttribute('data-topic-id')!;
+      firstTopicIds.push(topicId);
+      unmount();
+    }
+
+    expect(firstTopicIds.every((id) => id === 'w1-c1-t1')).toBe(false);
+    expect(new Set(firstTopicIds).size).toBeGreaterThan(1);
+    expect(firstTopicIds.some((id) => !id.startsWith('w1-'))).toBe(true);
+  });
 });

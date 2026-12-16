@@ -87,7 +87,8 @@ export function getArenaDifficultyForZone(zone: AgeZone): 1 | 2 | 3 {
   return 3;
 }
 
-function deterministicShuffle<T>(items: readonly T[], rng: () => number): T[] {
+/** Deterministically shuffle an array using the supplied PRNG without mutating the input. */
+export function deterministicShuffle<T>(items: readonly T[], rng: () => number): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
@@ -265,7 +266,7 @@ export function generateErrorHunterChallenge(
       steps: [
         `Identifikasi operasi penjumlahan dan perkalian pada soal $${addend} + ${base} \\times ${mult}$.`,
         `Kerjakan dari kiri terlebih dahulu: ${addend} + ${base} = ${wrongFirst}.`,
-        `Kalikan hasil sementara dengan ${mult}: ${wrongFirst} \\times ${mult} = ${wrongFirst * mult}.`,
+        `Kalikan hasil sementara dengan ${mult}: $${wrongFirst} \\times ${mult} = ${wrongFirst * mult}$.`,
         `Simpulkan hasilnya sama dengan ${wrongFirst * mult}.`,
       ],
       buggyStepIndex: 1,

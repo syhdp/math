@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TOPICS } from '@mathquest/curriculum';
-import { evaluateAnswer, generateQuestion } from '@mathquest/math-engine';
+import { evaluateAnswer, generateQuestion, mulberry32 } from '@mathquest/math-engine';
 import type { AgeZone, GeneratedQuestion, TopicDef } from '@mathquest/shared';
 import { KaTeXText } from '../../components/KaTeXText';
 import { ZoneKeypad } from '../../components/ZoneKeypad';
 import { useZone } from '../../theme/ZoneProvider';
-import { getArenaDifficultyForZone, type ArenaSummary } from './arenaPool';
+import {
+  deterministicShuffle,
+  getArenaDifficultyForZone,
+  type ArenaSummary,
+} from './arenaPool';
 
 export interface SpeedRushGameProps {
   topics: TopicDef[];
@@ -56,10 +60,10 @@ export function SpeedRushGame({
   const isCilik = effectiveZone === 'cilik';
   const buttonMinClass = isCilik ? 'min-h-[56px] min-w-[56px]' : 'min-h-[44px] min-w-[44px]';
 
-  const safePool = useMemo(
-    () => (topics.length > 0 ? topics : TOPICS.filter((t) => t.worldId === 'w1')),
-    [topics],
-  );
+  const shuffledPool = useMemo(() => {
+    const base = topics.length > 0 ? topics : TOPICS.filter((t) => t.worldId === 'w1');
+    return deterministicShuffle(base, mulberry32(seed || 1));
+  }, [topics, seed]);
 
   const [timeLeft, setTimeLeft] = useState<number>(Math.max(0, durationSeconds));
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -89,7 +93,7 @@ export function SpeedRushGame({
     setTotalCount(0);
     setKeypadValue('');
     setFeedback(null);
-  }, [durationSeconds, seed, safePool]);
+  }, [durationSeconds, seed, shuffledPool]);
 
   useEffect(() => {
     if (timeLeft <= 0) return;
@@ -127,8 +131,8 @@ export function SpeedRushGame({
   }, [durationSeconds, timeLeft]);
 
   const activeEntry = useMemo(
-    () => buildSpeedQuestion(safePool, effectiveZone, questionIndex, seed),
-    [effectiveZone, questionIndex, safePool, seed],
+    () => buildSpeedQuestion(shuffledPool, effectiveZone, questionIndex, seed),
+    [effectiveZone, questionIndex, shuffledPool, seed],
   );
   const { question, qSeed, difficulty } = activeEntry;
   const multiplier = getComboMultiplier(combo);
