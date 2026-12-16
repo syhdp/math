@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+/* Default & Petualang (ages 9-14): vibrant RPG adventure palette */
+:root,
+[data-zone="petualang"] {
+  --mq-bg: #f4f7fb;
+  --mq-surface: #ffffff;
+  --mq-surface-2: #e8eef8;
+  --mq-primary: #4f46e5;
+  --mq-primary-fg: #ffffff;
+  --mq-accent: #10b981;
+  --mq-gold: #f59e0b;
+  --mq-text: #0f172a;
+  --mq-muted: #475569;
+  --mq-border: #cbd5e1;
+  --mq-radius: 14px;
+  --mq-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  color-scheme: light;
+}
+
+/* Cilik (ages 5-8): warm, rounded, high-contrast playful palette */
+[data-zone="cilik"] {
+  --mq-bg: #fffbf0;
+  --mq-surface: #ffffff;
+  --mq-surface-2: #fef3c7;
+  --mq-primary: #ea580c;
+  --mq-primary-fg: #ffffff;
+  --mq-accent: #0284c7;
+  --mq-gold: #eab308;
+  --mq-text: #0f172a;
+  --mq-muted: #334155;
+  --mq-border: #fdba74;
+  --mq-radius: 20px;
+  --mq-shadow: 0 8px 24px rgba(234, 88, 12, 0.14);
+  color-scheme: light;
+}
+
+/* Master (ages 15-20): sleek dark slate/cyan sci-fi strategy palette */
+[data-zone="master"] {
+  --mq-bg: #090d16;
+  --mq-surface: #111827;
+  --mq-surface-2: #1e293b;
+  --mq-primary: #06b6d4;
+  --mq-primary-fg: #04131a;
+  --mq-accent: #38bdf8;
+  --mq-gold: #facc15;
+  --mq-text: #f1f5f9;
+  --mq-muted: #94a3b8;
+  --mq-border: #334155;
+  --mq-radius: 10px;
+  --mq-shadow: 0 8px 28px rgba(2, 132, 199, 0.16);
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  background-color: var(--mq-bg);
+  color: var(--mq-text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
