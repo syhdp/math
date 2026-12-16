@@ -351,4 +351,122 @@ describe('Task 9: RPG Progression Hub, Avatar Shop, Daily Streak & Spaced-Repeti
     fireEvent.click(shopBtn);
     expect(onOpenShop).toHaveBeenCalledTimes(1);
   });
+
+  it('locks all buy and toggle buttons while an async shop mutation is in flight and prevents stale-closure overwrites', async () => {
+    const session = makeSession('u-concurrent');
+    const initialProfile = makeProfile({
+      userId: 'u-concurrent',
+      coins: 200,
+      streakFreezes: 0,
+      avatarConfig: { baseId: 'garuda', accessories: ['crown-nusantara'] },
+    });
+    await localStore.saveSession(session);
+    await localStore.saveProfile(initialProfile);
+
+    const originalCreateOrUpdateProfile = useAppStore.getState().createOrUpdateProfile;
+    const pendingResolvers: Array<() => void> = [];
+    const createOrUpdateSpy = vi.fn((updated: UserProfile) => {
+      return new Promise<void>((resolve) => {
+        pendingResolvers.push(() => {
+          void originalCreateOrUpdateProfile(updated).then(resolve);
+        });
+      });
+    });
+
+    useAppStore.setState({
+      session,
+      profile: initialProfile,
+      progressMap: {},
+      createOrUpdateProfile: createOrUpdateSpy,
+    });
+
+    try {
+      render(
+        <ZoneProvider zone="petualang">
+          <AvatarShopScreen onBack={vi.fn()} />
+        </ZoneProvider>,
+      );
+
+      const crownCard = screen.getByTestId('shop-item-crown-nusantara');
+      const glassesCard = screen.getByTestId('shop-item-glasses-nexus');
+      const freezeCard = screen.getByTestId('shop-item-streak-freeze');
+
+      const toggleCrownBtn = within(crownCard).getByRole('button', { name: /Lepas/i });
+      const buyGlassesBtn = within(glassesCard).getByRole('button', { name: /Beli/i });
+      const buyFreezeBtn = within(freezeCard).getByRole('button', { name: /Beli/i });
+
+      // 1. Start buying glasses-nexus (price 60); keep createOrUpdateProfile in flight
+      fireEvent.click(buyGlassesBtn);
+
+      await waitFor(() => {
+        expect(createOrUpdateSpy).toHaveBeenCalledTimes(1);
+      });
+
+      // Purchase event is persisted before/with the profile update
+      const eventsInFlight = await localStore.getActivityEvents('u-concurrent');
+      expect(
+        eventsInFlight.some(
+          (e) => e.type === 'shop_purchase' && e.payload?.itemId === 'glasses-nexus',
+        ),
+      ).toBe(true);
+
+      // While buy is in flight, toggle and other buy buttons must be disabled
+      expect(toggleCrownBtn).toBeDisabled();
+      expect(buyFreezeBtn).toBeDisabled();
+
+      // Attempt concurrent clicks while mutation is in flight
+      fireEvent.click(toggleCrownBtn);
+      fireEvent.click(buyFreezeBtn);
+      expect(createOrUpdateSpy).toHaveBeenCalledTimes(1);
+
+      // Resolve the buy mutation
+      await act(async () => {
+        pendingResolvers.shift()?.();
+      });
+
+      await waitFor(() => {
+        expect(useAppStore.getState().profile?.coins).toBe(140);
+        expect(useAppStore.getState().profile?.avatarConfig.accessories).toEqual([
+          'crown-nusantara',
+          'glasses-nexus',
+        ]);
+      });
+
+      // 2. Now start toggling crown-nusantara ("Lepas"); keep createOrUpdateProfile in flight
+      await waitFor(() => {
+        expect(within(crownCard).getByRole('button', { name: /Lepas/i })).toBeEnabled();
+      });
+
+      fireEvent.click(within(crownCard).getByRole('button', { name: /Lepas/i }));
+
+      await waitFor(() => {
+        expect(createOrUpdateSpy).toHaveBeenCalledTimes(2);
+      });
+
+      const toggleGlassesBtn = within(glassesCard).getByRole('button', { name: /Lepas/i });
+      const freezeBtnDuringToggle = within(freezeCard).getByRole('button', { name: /Beli/i });
+
+      // While toggle is in flight, other toggles and buy buttons must be disabled
+      expect(toggleGlassesBtn).toBeDisabled();
+      expect(freezeBtnDuringToggle).toBeDisabled();
+
+      // Attempt concurrent clicks while toggle is in flight
+      fireEvent.click(toggleGlassesBtn);
+      fireEvent.click(freezeBtnDuringToggle);
+      expect(createOrUpdateSpy).toHaveBeenCalledTimes(2);
+
+      // Resolve the toggle mutation
+      await act(async () => {
+        pendingResolvers.shift()?.();
+      });
+
+      await waitFor(() => {
+        expect(useAppStore.getState().profile?.avatarConfig.accessories).toEqual(['glasses-nexus']);
+      });
+      expect(useAppStore.getState().profile?.coins).toBe(140);
+      expect(useAppStore.getState().profile?.streakFreezes).toBe(0);
+    } finally {
+      useAppStore.setState({ createOrUpdateProfile: originalCreateOrUpdateProfile });
+    }
+  });
 });

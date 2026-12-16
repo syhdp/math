@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ActivityEvent, UserProfile } from '@mathquest/shared';
 import { localStore } from '../../storage/localStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -25,13 +25,13 @@ function createShopEventId(): string {
 export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
   const { zone, buttonMinClass } = useZone();
   const profile = useAppStore((state) => state.profile);
-  const createOrUpdateProfile = useAppStore((state) => state.createOrUpdateProfile);
 
   const [ownedByUser, setOwnedByUser] = useState<Record<string, Set<string>>>({});
-  const [purchasingId, setPurchasingId] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [activeActionId, setActiveActionId] = useState<string | null>(null);
+  const mutatingRef = useRef(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isMutating = activeActionId !== null;
 
   const userId = profile?.userId ?? '';
 
@@ -88,40 +88,51 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
   ]);
 
   async function handleBuyItem(item: ShopItem) {
-    if (!profile || purchasingId !== null) return;
-    if (profile.coins < item.priceCoins) return;
-    if (item.kind === 'accessory' && ownedSet.has(item.id)) return;
+    if (mutatingRef.current || activeActionId !== null) return;
 
-    setPurchasingId(item.id);
+    const latestProfile = useAppStore.getState().profile;
+    if (!latestProfile) return;
+
+    const latestEquipped = new Set(latestProfile.avatarConfig.accessories);
+    const latestOwned = new Set([
+      ...(ownedByUser[latestProfile.userId] ?? []),
+      ...latestProfile.avatarConfig.accessories,
+    ]);
+
+    if (latestProfile.coins < item.priceCoins) return;
+    if (item.kind === 'accessory' && latestOwned.has(item.id)) return;
+
+    mutatingRef.current = true;
+    setActiveActionId(item.id);
     setErrorMessage(null);
     setFeedback(null);
 
     try {
       const nowIso = new Date().toISOString();
-      const nextCoins = profile.coins - item.priceCoins;
+      const nextCoins = latestProfile.coins - item.priceCoins;
       const updatedProfile: UserProfile =
         item.kind === 'consumable'
           ? {
-              ...profile,
+              ...latestProfile,
               coins: nextCoins,
-              streakFreezes: profile.streakFreezes + 1,
+              streakFreezes: latestProfile.streakFreezes + 1,
               updatedAt: nowIso,
             }
           : {
-              ...profile,
+              ...latestProfile,
               coins: nextCoins,
               avatarConfig: {
-                ...profile.avatarConfig,
-                accessories: equippedSet.has(item.id)
-                  ? profile.avatarConfig.accessories
-                  : [...profile.avatarConfig.accessories, item.id],
+                ...latestProfile.avatarConfig,
+                accessories: latestEquipped.has(item.id)
+                  ? latestProfile.avatarConfig.accessories
+                  : [...latestProfile.avatarConfig.accessories, item.id],
               },
               updatedAt: nowIso,
             };
 
       const purchaseEvent: ActivityEvent = {
         eventId: createShopEventId(),
-        userId: profile.userId,
+        userId: latestProfile.userId,
         type: 'shop_purchase',
         coinsEarned: -item.priceCoins,
         payload: {
@@ -133,14 +144,14 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
         synced: false,
       };
 
-      await createOrUpdateProfile(updatedProfile);
       await localStore.appendActivityEvent(purchaseEvent);
+      await useAppStore.getState().createOrUpdateProfile(updatedProfile);
 
       if (item.kind === 'accessory') {
         setOwnedByUser((prev) => {
-          const nextUserOwned = new Set(prev[profile.userId] ?? []);
+          const nextUserOwned = new Set(prev[latestProfile.userId] ?? []);
           nextUserOwned.add(item.id);
-          return { ...prev, [profile.userId]: nextUserOwned };
+          return { ...prev, [latestProfile.userId]: nextUserOwned };
         });
         setFeedback(`${item.name} berhasil dibeli dan langsung dipasang!`);
       } else {
@@ -149,38 +160,43 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
     } catch {
       setErrorMessage('Gagal menyimpan pembelian. Silakan coba lagi.');
     } finally {
-      setPurchasingId(null);
+      mutatingRef.current = false;
+      setActiveActionId(null);
     }
   }
 
   async function handleToggleAccessory(item: ShopItem) {
-    if (!profile || togglingId !== null || item.kind !== 'accessory') return;
+    if (mutatingRef.current || activeActionId !== null || item.kind !== 'accessory') return;
 
-    setTogglingId(item.id);
+    const latestProfile = useAppStore.getState().profile;
+    if (!latestProfile) return;
+
+    mutatingRef.current = true;
+    setActiveActionId(item.id);
     setErrorMessage(null);
     setFeedback(null);
 
     try {
       const nowIso = new Date().toISOString();
-      const isCurrentlyEquipped = equippedSet.has(item.id);
+      const isCurrentlyEquipped = latestProfile.avatarConfig.accessories.includes(item.id);
       const nextAccessories = isCurrentlyEquipped
-        ? profile.avatarConfig.accessories.filter((id) => id !== item.id)
-        : [...profile.avatarConfig.accessories, item.id];
+        ? latestProfile.avatarConfig.accessories.filter((id) => id !== item.id)
+        : [...latestProfile.avatarConfig.accessories, item.id];
 
       const updatedProfile: UserProfile = {
-        ...profile,
+        ...latestProfile,
         avatarConfig: {
-          ...profile.avatarConfig,
+          ...latestProfile.avatarConfig,
           accessories: nextAccessories,
         },
         updatedAt: nowIso,
       };
 
-      await createOrUpdateProfile(updatedProfile);
+      await useAppStore.getState().createOrUpdateProfile(updatedProfile);
       setOwnedByUser((prev) => {
-        const nextUserOwned = new Set(prev[profile.userId] ?? []);
+        const nextUserOwned = new Set(prev[latestProfile.userId] ?? []);
         nextUserOwned.add(item.id);
-        return { ...prev, [profile.userId]: nextUserOwned };
+        return { ...prev, [latestProfile.userId]: nextUserOwned };
       });
       setFeedback(
         isCurrentlyEquipped
@@ -190,7 +206,8 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
     } catch {
       setErrorMessage('Gagal memperbarui tampilan avatar.');
     } finally {
-      setTogglingId(null);
+      mutatingRef.current = false;
+      setActiveActionId(null);
     }
   }
 
@@ -290,10 +307,12 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
                 {isOwned ? (
                   <button
                     type="button"
-                    disabled={togglingId === item.id}
+                    disabled={isMutating}
                     aria-pressed={isEquipped}
                     onClick={() => void handleToggleAccessory(item)}
                     className={`rounded-xl px-4 py-2 text-xs font-bold transition ${buttonMinClass} ${
+                      isMutating ? 'cursor-not-allowed opacity-60 ' : ''
+                    }${
                       isEquipped
                         ? 'border border-mq-border bg-mq-surface-2 text-mq-text hover:border-mq-primary'
                         : 'bg-mq-primary text-mq-primary-fg hover:opacity-95'
@@ -304,10 +323,10 @@ export function AvatarShopScreen({ onBack }: AvatarShopScreenProps) {
                 ) : (
                   <button
                     type="button"
-                    disabled={purchasingId !== null || !canAfford}
+                    disabled={isMutating || !canAfford}
                     onClick={() => void handleBuyItem(item)}
                     className={`rounded-xl px-4 py-2 text-xs font-bold transition ${buttonMinClass} ${
-                      canAfford
+                      !isMutating && canAfford
                         ? 'bg-mq-primary text-mq-primary-fg hover:opacity-95'
                         : 'cursor-not-allowed border border-mq-border bg-mq-surface-2 text-mq-muted opacity-60'
                     }`}
