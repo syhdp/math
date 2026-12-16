@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.superpowers/
+apps/mobile/android/app/build/
+apps/mobile/android/.gradle/
+*.apk
+.env
+.env.*
+!.env.example
