@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Gamepad2, Map as MapIcon, Settings, User } from 'lucide-react';
 import { ArenaHubScreen } from './features/arena/ArenaHubScreen';
 import { LearningSessionShell, type LearningMode } from './features/learn/LearningSessionShell';
@@ -57,6 +57,19 @@ function AppShellContent({ appVersionCode = 1 }: AppProps) {
   const [activeSession, setActiveSession] = useState<ActiveSessionState | null>(null);
   const [showPlacement, setShowPlacement] = useState(false);
   const [showShop, setShowShop] = useState(false);
+  const [isCompletingOnboarding, setIsCompletingOnboarding] = useState(
+    () => session !== null && profile === null,
+  );
+
+  useEffect(() => {
+    if (!session) {
+      setIsCompletingOnboarding(false);
+      return;
+    }
+    if (profile === null) {
+      setIsCompletingOnboarding(true);
+    }
+  }, [session, profile]);
 
   function resetNavigation() {
     setActiveTab('peta');
@@ -80,8 +93,15 @@ function AppShellContent({ appVersionCode = 1 }: AppProps) {
     );
   }
 
-  if (!profile) {
-    return <OnboardingFlow onCompleted={() => resetNavigation()} />;
+  if (!profile || isCompletingOnboarding) {
+    return (
+      <OnboardingFlow
+        onCompleted={() => {
+          setIsCompletingOnboarding(false);
+          resetNavigation();
+        }}
+      />
+    );
   }
 
   if (activeSession) {

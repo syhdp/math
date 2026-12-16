@@ -315,18 +315,19 @@ describe('Task 10: Mode Arena Mini-Games & Root Application Shell', () => {
 
     // 1. Authenticated user without profile -> OnboardingFlow
     useAppStore.setState({ session, profile: null, progressMap: {} });
-    const { rerender } = render(<App />);
+    const { unmount } = render(<App />);
 
     expect(screen.getByText(/Atur Profil Belajarmu|Ayo Kenalan Dulu!/i)).toBeInTheDocument();
 
-    // 2. Authenticated cilik user with profile -> 4-tab shell
+    // 2. Authenticated cilik user with pre-seeded profile -> 4-tab shell immediately
+    unmount();
     const cilikProfile = makeProfile({
       userId: 'u-shell-1',
       age: 7,
       activeZone: 'cilik',
     });
     useAppStore.setState({ session, profile: cilikProfile, progressMap: {} });
-    rerender(<App />);
+    render(<App />);
 
     const nav = screen.getByRole('navigation', { name: /Navigasi Utama/i });
     const tabLabels = ['Peta', 'Arena', 'Profil', 'Pengaturan'];
@@ -360,6 +361,76 @@ describe('Task 10: Mode Arena Mini-Games & Root Application Shell', () => {
       }),
     );
     expect(screen.getByText(/Zona Tampilan Belajar/i)).toBeInTheDocument();
+  });
+
+  it('App keeps OnboardingFlow mounted through PlacementTestScreen after profile creation until placement completes', async () => {
+    const session = makeSession('u-onboarding-placement');
+    await localStore.saveSession(session);
+    useAppStore.setState({ session, profile: null, progressMap: {} });
+
+    render(<App />);
+
+    expect(screen.getByText(/Atur Profil Belajarmu/i)).toBeInTheDocument();
+
+    const ageInput = screen.getByLabelText(/Usia \(5–20 tahun\)/i);
+    fireEvent.change(ageInput, { target: { value: '14' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Ikuti Tes Penempatan/i }));
+    });
+
+    await waitFor(() => {
+      expect(useAppStore.getState().profile).toMatchObject({
+        userId: 'u-onboarding-placement',
+        age: 14,
+        activeZone: 'petualang',
+      });
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: /Tes Penempatan Adaptif/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: /Navigasi Utama/i })).not.toBeInTheDocument();
+
+    // Cancelling placement returns to OnboardingFlow setup, not prematurely to WorldMapScreen
+    fireEvent.click(screen.getByRole('button', { name: /Kembali/i }));
+    expect(screen.getByText(/Atur Profil Belajarmu/i)).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: /Navigasi Utama/i })).not.toBeInTheDocument();
+
+    // Re-enter placement and complete all adaptive questions
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Ikuti Tes Penempatan/i }));
+    });
+    expect(
+      await screen.findByRole('heading', { name: /Tes Penempatan Adaptif/i }),
+    ).toBeInTheDocument();
+
+    for (let step = 0; step < 15; step += 1) {
+      if (screen.queryByRole('button', { name: /Lanjut ke Peta Dunia/i })) {
+        break;
+      }
+
+      const choices = screen.queryAllByTestId('placement-choice');
+      if (choices.length > 0) {
+        await act(async () => {
+          fireEvent.click(choices[0]);
+        });
+      } else {
+        const answerInput = screen.getByPlaceholderText(/Ketik jawabanmu/i);
+        fireEvent.change(answerInput, { target: { value: '1' } });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /Kirim Jawaban/i }));
+        });
+      }
+    }
+
+    const continueBtn = await screen.findByRole('button', { name: /Lanjut ke Peta Dunia/i });
+    expect(screen.queryByRole('navigation', { name: /Navigasi Utama/i })).not.toBeInTheDocument();
+
+    fireEvent.click(continueBtn);
+
+    expect(screen.getByRole('navigation', { name: /Navigasi Utama/i })).toBeInTheDocument();
+    expect(screen.getByTestId('app-top-header')).toHaveTextContent('Zona Petualang');
   });
 
   it('ArenaHubScreen plays VisualPuzzleGame and persists rewards + arena_complete event', async () => {
