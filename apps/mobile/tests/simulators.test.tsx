@@ -1,0 +1,218 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TOPICS } from '@mathquest/curriculum';
+import type { AgeZone, SimulatorKind } from '@mathquest/shared';
+import { SimulatorHost } from '../src/features/simulators/SimulatorHost';
+import { ZoneProvider } from '../src/theme/ZoneProvider';
+import { resetTtsAdapter, setTtsAdapter } from '../src/services/tts';
+
+interface SimulatorCase {
+  kind: SimulatorKind;
+  zone: AgeZone;
+  params: Record<string, number | string | boolean>;
+  interact: (container: HTMLElement) => void;
+}
+
+const ALL_12_CASES: SimulatorCase[] = [
+  {
+    kind: 'counting-blocks',
+    zone: 'cilik',
+    params: { mode: 'count', initialCount: 7, maxCount: 20, groupByTen: true },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Tambah balok|\+/i }));
+    },
+  },
+  {
+    kind: 'place-value',
+    zone: 'cilik',
+    params: { mode: 'add-carry', top: 47, bottom: 38 },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Simpan ke Puluhan/i }));
+    },
+  },
+  {
+    kind: 'fraction-bar',
+    zone: 'petualang',
+    params: { numA: 1, denA: 2, numB: 2, denB: 4, mode: 'equivalent' },
+    interact: (container) => {
+      const sliceBtn = container.querySelector('[data-testid="fraction-slice-0"]');
+      expect(sliceBtn).toBeInTheDocument();
+      fireEvent.click(sliceBtn!);
+    },
+  },
+  {
+    kind: 'geometry-measurer',
+    zone: 'petualang',
+    params: { mode: 'angles', angleA: 50, angleB: 60 },
+    interact: () => {
+      const slider = screen.getByLabelText(/Sudut A/i);
+      fireEvent.change(slider, { target: { value: '70' } });
+    },
+  },
+  {
+    kind: 'number-line',
+    zone: 'petualang',
+    params: { min: -15, max: 15, start: -5, delta: 8 },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Geser \+1|Tambah Langkah/i }));
+    },
+  },
+  {
+    kind: 'ratio-bar',
+    zone: 'petualang',
+    params: { mode: 'ratio', a: 12, b: 18 },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Sederhanakan/i }));
+    },
+  },
+  {
+    kind: 'algebra-balance',
+    zone: 'petualang',
+    params: { mode: 'plsv', a: 2, b: 3, rhs: 11 },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Kurangi 1 kedua sisi/i }));
+    },
+  },
+  {
+    kind: 'pythagoras-net',
+    zone: 'petualang',
+    params: { mode: 'prism-box', length: 6, width: 4, height: 5 },
+    interact: () => {
+      const slider = screen.getByLabelText(/Lipat Jaring-jaring/i);
+      fireEvent.change(slider, { target: { value: '75' } });
+    },
+  },
+  {
+    kind: 'data-probability',
+    zone: 'petualang',
+    params: { mode: 'probability', favorable: 2, total: 6 },
+    interact: () => {
+      fireEvent.click(screen.getByRole('button', { name: /Putar Roda/i }));
+    },
+  },
+  {
+    kind: 'function-parabola',
+    zone: 'master',
+    params: { mode: 'parabola', a: 1, b: -4, c: 3 },
+    interact: () => {
+      const slider = screen.getByLabelText(/Koefisien a/i);
+      fireEvent.change(slider, { target: { value: '2' } });
+    },
+  },
+  {
+    kind: 'unit-circle',
+    zone: 'master',
+    params: { mode: 'unit-circle', angleDeg: 120 },
+    interact: () => {
+      const slider = screen.getByLabelText(/Sudut θ/i);
+      fireEvent.change(slider, { target: { value: '45' } });
+    },
+  },
+  {
+    kind: 'calculus-tangent-area',
+    zone: 'master',
+    params: { mode: 'derivative', degree: 3, x0: 2 },
+    interact: () => {
+      const slider = screen.getByLabelText(/Selisih h/i);
+      fireEvent.change(slider, { target: { value: '0.2' } });
+    },
+  },
+];
+
+describe('Task 7: 12 Parameterized Interactive Explore Simulators', () => {
+  beforeEach(() => {
+    resetTtsAdapter();
+    setTtsAdapter({
+      speak: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(undefined),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetTtsAdapter();
+    vi.restoreAllMocks();
+  });
+
+  it.each(ALL_12_CASES)(
+    'renders $kind simulator, displays Indonesian prompt and SVG, gates completion until interaction, then fires onComplete()',
+    ({ kind, zone, params, interact }) => {
+      const onComplete = vi.fn();
+
+      const { container } = render(
+        <ZoneProvider zone={zone}>
+          <SimulatorHost kind={kind} params={params} zone={zone} onComplete={onComplete} />
+        </ZoneProvider>,
+      );
+
+      expect(screen.getByTestId('simulator-host')).toHaveAttribute('data-simulator-kind', kind);
+      expect(screen.getByTestId('explore-goal-banner')).toHaveTextContent(/[a-zA-Z]{3,}/);
+
+      const svg = container.querySelector('svg');
+      expect(svg).toBeInTheDocument();
+
+      const continueBtn = screen.getByRole('button', { name: /Lanjut ke Materi/i });
+      expect(continueBtn).toBeDisabled();
+
+      interact(container);
+
+      expect(continueBtn).toBeEnabled();
+      fireEvent.click(continueBtn);
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('enforces min-h-[56px] and min-w-[56px] on interactive action buttons in cilik zone and speaks Indonesian prompt', () => {
+    const speakSpy = vi.fn().mockResolvedValue(undefined);
+    setTtsAdapter({
+      speak: speakSpy,
+      stop: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(
+      <ZoneProvider zone="cilik">
+        <SimulatorHost
+          kind="counting-blocks"
+          params={{ mode: 'count', initialCount: 5, maxCount: 20, groupByTen: true }}
+          zone="cilik"
+          onComplete={vi.fn()}
+        />
+      </ZoneProvider>,
+    );
+
+    const addBtn = screen.getByRole('button', { name: /Tambah balok|\+/i });
+    const continueBtn = screen.getByRole('button', { name: /Lanjut ke Materi/i });
+
+    expect(addBtn.className).toContain('min-h-[56px]');
+    expect(addBtn.className).toContain('min-w-[56px]');
+    expect(continueBtn.className).toContain('min-h-[56px]');
+    expect(continueBtn.className).toContain('min-w-[56px]');
+    expect(speakSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lang: 'id-ID',
+      }),
+    );
+  });
+
+  it('renders every one of the 72 curriculum topics cleanly with an SVG graphic and zero errors', () => {
+    expect(TOPICS).toHaveLength(72);
+
+    for (const topic of TOPICS) {
+      const { container, unmount } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind={topic.simulatorKind}
+            params={topic.simulatorParams}
+            zone="petualang"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      expect(container.querySelector('svg')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Lanjut ke Materi/i })).toBeDisabled();
+      unmount();
+    }
+  });
+});
