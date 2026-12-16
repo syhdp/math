@@ -4,7 +4,9 @@ dist/
 .superpowers/
 apps/mobile/android/app/build/
 apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
 *.apk
 .env
 .env.*
 !.env.example
+.dev.vars
