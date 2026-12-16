@@ -3,11 +3,36 @@ import {
   SimButton,
   SimSlider,
   clamp,
+  gcd,
   numListParam,
   numParam,
   strParam,
   type SimulatorProps,
 } from './simUtils';
+
+const PIE_COLORS = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+
+/** Format a signed additive constant cleanly (` + 3`, ` - 2`, or `''` when zero). */
+function formatSignedConst(val: number): string {
+  if (val === 0) return '';
+  return val > 0 ? ` + ${val}` : ` - ${Math.abs(val)}`;
+}
+
+/** Format rational coefficient `num / den` as reduced fraction `(p/q)` or integer without float noise. */
+function formatRationalCoeff(num: number, den: number): string {
+  if (den === 0) return '0';
+  if (!Number.isInteger(num) || !Number.isInteger(den)) {
+    return String(Number((num / den).toFixed(2)));
+  }
+  const sign = (num < 0) !== (den < 0) ? '-' : '';
+  const absN = Math.abs(num);
+  const absD = Math.abs(den);
+  const g = gcd(absN, absD);
+  const p = absN / g;
+  const q = absD / g;
+  if (q === 1) return p === 1 ? sign : `${sign}${p}`;
+  return `(${sign}${p}/${q})`;
+}
 
 /* -------------------------------------------------------------------------- */
 /* 7. World 7: AlgebraBalanceSim                                              */
@@ -41,7 +66,7 @@ export function AlgebraBalanceSim({ params, zone, buttonMinClass, onInteract }: 
           <line x1={110} y1={51} x2={136} y2={51} stroke="#4f46e5" strokeWidth={3} />
           <rect x={136} y={20} width={160} height={62} rx={10} className="fill-mq-primary/15 stroke-mq-primary" strokeWidth={2} />
           <text x={216} y={46} textAnchor="middle" className="fill-mq-text text-[13px] font-bold">
-            {coeff}({xVal}) + {constant}
+            {coeff}({xVal}){formatSignedConst(constant)}
           </text>
           <text x={216} y={68} textAnchor="middle" className="fill-mq-primary text-[16px] font-black">
             = {val}
@@ -73,11 +98,11 @@ export function AlgebraBalanceSim({ params, zone, buttonMinClass, onInteract }: 
           <rect x={20} y={22} width={280} height={70} rx={10} className="fill-mq-surface stroke-mq-border" />
           <text x={160} y={50} textAnchor="middle" className="fill-mq-text text-[14px] font-bold">
             {mode === 'like-terms'
-              ? `${a}x + ${b}x ${c < 0 ? `− ${Math.abs(c)}x` : `+ ${c}x`}`
-              : `${kVal}(${a}x + ${b})`}
+              ? `${a}x ${b < 0 ? `- ${Math.abs(b)}x` : `+ ${b}x`} ${c < 0 ? `- ${Math.abs(c)}x` : `+ ${c}x`}`
+              : `${kVal}(${a}x${formatSignedConst(b)})`}
           </text>
           <text x={160} y={76} textAnchor="middle" className="fill-mq-primary text-[16px] font-black">
-            {mode === 'like-terms' ? `= ${combined}x` : `= ${distX}x + ${distC}`}
+            {mode === 'like-terms' ? `= ${combined}x` : `= ${distX}x${formatSignedConst(distC)}`}
           </text>
         </svg>
         <div className="flex flex-wrap gap-2">
@@ -107,8 +132,13 @@ export function AlgebraBalanceSim({ params, zone, buttonMinClass, onInteract }: 
     );
   }
 
-  const leftVal = mode === 'spldv' ? 2 * xVal + yVal : a * xVal + b + offset;
-  const rightVal = mode === 'spldv' ? 8 : rhs + offset;
+  const targetX = numParam(params, 'x', 3);
+  const targetY = numParam(params, 'y', 2);
+  const targetS = targetX + targetY;
+  const targetT = 2 * targetX + targetY;
+
+  const leftVal = mode === 'spldv' ? 2 * xVal + yVal + offset : a * xVal + b + offset;
+  const rightVal = mode === 'spldv' ? targetT + offset : rhs + offset;
   const diff = leftVal - rightVal;
   const tiltDeg = clamp(diff * 2.5, -16, 16);
   const balanced = Math.abs(diff) < 1e-6;
@@ -119,21 +149,27 @@ export function AlgebraBalanceSim({ params, zone, buttonMinClass, onInteract }: 
         <polygon points="150,126 170,126 160,92" className="fill-mq-muted" />
         <g transform={`rotate(${tiltDeg} 160 72)`}>
           <line x1={48} y1={72} x2={272} y2={72} stroke="#475569" strokeWidth={4} strokeLinecap="round" />
-          <rect x={28} y={36} width={96} height={32} rx={8} className="fill-mq-primary/20 stroke-mq-primary" strokeWidth={2} />
-          <text x={76} y={56} textAnchor="middle" className="fill-mq-text text-[12px] font-bold">
-            {mode === 'spldv' ? `2x+y = ${leftVal}` : `${a}(${xVal})+${b + offset} = ${leftVal}`}
+          <rect x={22} y={36} width={108} height={32} rx={8} className="fill-mq-primary/20 stroke-mq-primary" strokeWidth={2} />
+          <text x={76} y={56} textAnchor="middle" className="fill-mq-text text-[11px] font-bold">
+            {mode === 'spldv'
+              ? `2x+y${formatSignedConst(offset)} = ${leftVal}`
+              : `${a}(${xVal})${formatSignedConst(b + offset)} = ${leftVal}`}
           </text>
-          <rect x={196} y={36} width={96} height={32} rx={8} className="fill-mq-accent/20 stroke-mq-accent" strokeWidth={2} />
-          <text x={244} y={56} textAnchor="middle" className="fill-mq-text text-[12px] font-bold">
-            {rightVal}
+          <rect x={190} y={36} width={108} height={32} rx={8} className="fill-mq-accent/20 stroke-mq-accent" strokeWidth={2} />
+          <text x={244} y={56} textAnchor="middle" className="fill-mq-text text-[11px] font-bold">
+            {mode === 'spldv' && offset !== 0
+              ? `${targetT}${formatSignedConst(offset)} = ${rightVal}`
+              : rightVal}
           </text>
         </g>
-        <text x={160} y={20} textAnchor="middle" className={`text-[12px] font-black ${balanced ? 'fill-mq-accent' : 'fill-mq-primary'}`}>
+        <text x={160} y={20} textAnchor="middle" className={`text-[11px] font-black ${balanced ? 'fill-mq-accent' : 'fill-mq-primary'}`}>
           {mode === 'ptlsv'
-            ? `${a}x + ${b} ${leftVal <= rightVal ? '≤' : '>'} ${rhs} (${leftVal} vs ${rightVal})`
-            : balanced
-              ? 'Seimbang! Solusi tepat!'
-              : `Selisih kedua sisi: ${diff > 0 ? `+${diff}` : diff}`}
+            ? `${a}x${formatSignedConst(b + offset)} ${leftVal <= rightVal ? '≤' : '>'} ${rightVal} (${leftVal} vs ${rightVal})`
+            : mode === 'spldv'
+              ? `x+y=${xVal + yVal} (target ${targetS}) • ${balanced ? 'Seimbang!' : `Selisih: ${diff > 0 ? `+${diff}` : diff}`}`
+              : balanced
+                ? 'Seimbang! Solusi tepat!'
+                : `Selisih kedua sisi: ${diff > 0 ? `+${diff}` : diff}`}
         </text>
       </svg>
 
@@ -548,8 +584,38 @@ export function DataChartProbabilitySim({ params, buttonMinClass, onInteract }: 
   const sum = values.reduce((acc, v) => acc + v, 0);
   const mean = (sum / values.length).toFixed(1);
   const sorted = [...values].sort((x, y) => x - y);
-  const median = sorted[Math.floor(sorted.length / 2)];
+  const mid = Math.floor(sorted.length / 2);
+  const rawMedian =
+    sorted.length === 0
+      ? 0
+      : sorted.length % 2 === 0
+        ? (sorted[mid - 1] + sorted[mid]) / 2
+        : sorted[mid];
+  const median = Number.isInteger(rawMedian) ? String(rawMedian) : String(Number(rawMedian.toFixed(2)));
   const range = sorted[sorted.length - 1] - sorted[0];
+
+  const pieSlices = (() => {
+    if (sum <= 0) return [];
+    let angle = -Math.PI / 2;
+    const radius = 40;
+    return values.map((v, idx) => {
+      const frac = Math.max(0, v) / sum;
+      const sweep = frac * 2 * Math.PI;
+      const startAngle = angle;
+      const endAngle = angle + sweep;
+      angle = endAngle;
+      const x0 = Math.cos(startAngle) * radius;
+      const y0 = Math.sin(startAngle) * radius;
+      const x1 = Math.cos(endAngle) * radius;
+      const y1 = Math.sin(endAngle) * radius;
+      const largeArc = sweep > Math.PI ? 1 : 0;
+      const d =
+        frac >= 0.9999
+          ? `M 0 ${-radius} A ${radius} ${radius} 0 1 1 0 ${radius} A ${radius} ${radius} 0 1 1 0 ${-radius} Z`
+          : `M 0 0 L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
+      return { idx, v, pct: Math.round(frac * 100), d, color: PIE_COLORS[idx % PIE_COLORS.length] };
+    });
+  })();
 
   return (
     <div className="flex flex-col gap-3">
@@ -568,7 +634,32 @@ export function DataChartProbabilitySim({ params, buttonMinClass, onInteract }: 
             );
           })
         ) : (
-          <circle cx={160} cy={62} r={44} className="fill-mq-primary/30 stroke-mq-primary" strokeWidth={4} />
+          <>
+            <g transform="translate(96, 56)">
+              {pieSlices.length > 0 ? (
+                pieSlices.map((slice) => (
+                  <path
+                    key={slice.idx}
+                    data-testid={`pie-slice-${slice.idx}`}
+                    d={slice.d}
+                    fill={slice.color}
+                    stroke="#ffffff"
+                    strokeWidth={1.5}
+                  />
+                ))
+              ) : (
+                <circle cx={0} cy={0} r={40} className="fill-mq-primary/30 stroke-mq-primary" strokeWidth={2} />
+              )}
+            </g>
+            {pieSlices.map((slice, i) => (
+              <g key={slice.idx} transform={`translate(168, ${24 + i * 18})`}>
+                <rect x={0} y={-8} width={10} height={10} rx={2} fill={slice.color} />
+                <text x={16} y={1} className="fill-mq-text text-[11px] font-bold">
+                  Data {i + 1}: {slice.v} ({slice.pct}%)
+                </text>
+              </g>
+            ))}
+          </>
         )}
         <text x={160} y={116} textAnchor="middle" className="fill-mq-muted text-[11px] font-bold">
           Mean: {mean} | Median: {median} | Jangkauan: {range}
@@ -1106,6 +1197,8 @@ export function CalculusTangentAreaSim({ params, zone, buttonMinClass, onInterac
 
   if (mode === 'indefinite-integral') {
     const antiCoeff = coeff / (power + 1);
+    const antiCoeffText = formatRationalCoeff(coeff, power + 1);
+    const constText = constC >= 0 ? `+ ${constC}` : `- ${Math.abs(constC)}`;
     const curve = (offset: number) =>
       Array.from({ length: 25 }, (_, i) => {
         const x = i * 0.2;
@@ -1120,7 +1213,7 @@ export function CalculusTangentAreaSim({ params, zone, buttonMinClass, onInterac
           <path d={curve(0)} fill="none" stroke="#94a3b8" strokeWidth={2} strokeDasharray="4 4" />
           <path d={curve(constC)} fill="none" stroke="#4f46e5" strokeWidth={3} />
           <text x={160} y={24} textAnchor="middle" className="fill-mq-text text-[12px] font-bold">
-            ∫ {coeff}x^{power} dx = {antiCoeff}x^{power + 1} + {constC}
+            ∫ {coeff}x^{power} dx = {antiCoeffText}x^{power + 1} {constText}
           </text>
         </svg>
         <SimSlider
@@ -1144,15 +1237,52 @@ export function CalculusTangentAreaSim({ params, zone, buttonMinClass, onInterac
     const b = numParam(params, 'b', 1);
     const c = numParam(params, 'c', 1);
     const d = numParam(params, 'd', 3);
+    const rhs1 = numParam(params, 'rhs1', 5);
+    const rhs2 = numParam(params, 'rhs2', 5);
     const det = a * d - b * c;
+    const hasUnique = Math.abs(det) > 1e-6;
+    const ix = hasUnique ? (rhs1 * d - b * rhs2) / det : 0;
+    const iy = hasUnique ? (a * rhs2 - rhs1 * c) / det : 0;
+
+    const toLinX = (x: number) => clamp(50 + x * 48, 20, 300);
+    const toLinY = (y: number) => clamp(102 - y * 16, 14, 114);
+    const lineCoords = (ca: number, cb: number, crhs: number) => {
+      if (Math.abs(cb) < 1e-6) {
+        const xv = Math.abs(ca) > 1e-6 ? crhs / ca : 0;
+        const sx = toLinX(xv);
+        return { x1: sx, y1: 14, x2: sx, y2: 114 };
+      }
+      const xStart = -0.3;
+      const xEnd = 4.8;
+      return {
+        x1: toLinX(xStart),
+        y1: toLinY((crhs - ca * xStart) / cb),
+        x2: toLinX(xEnd),
+        y2: toLinY((crhs - ca * xEnd) / cb),
+      };
+    };
+
+    const l1 = lineCoords(a, b, rhs1);
+    const l2 = lineCoords(c, d, rhs2);
+    const y1AtX0 = Math.abs(b) > 1e-6 ? (rhs1 - a * x0) / b : 0;
+    const y2AtX0 = Math.abs(d) > 1e-6 ? (rhs2 - c * x0) / d : 0;
+    const sx0 = toLinX(x0);
+    const sy1 = toLinY(y1AtX0);
+    const sy2 = toLinY(y2AtX0);
+
     return (
       <div className="flex flex-col gap-3">
-        <svg viewBox="0 0 320 135" className="w-full rounded-xl bg-mq-surface-2/60 p-2" role="img" aria-label="Sistem linear dan determinan Cramer">
-          <line x1={30} y1={108} x2={280} y2={30} stroke="#4f46e5" strokeWidth={2.5} />
-          <line x1={30} y1={35} x2={280} y2={95} stroke="#10b981" strokeWidth={2.5} />
-          <circle cx={155} cy={68} r={6} className="fill-mq-primary" />
-          <text x={160} y={124} textAnchor="middle" className="fill-mq-text text-[11px] font-bold">
-            Matriks [{a},{b}; {c},{d}] | Det = {det} (Cramer siap)
+        <svg viewBox="0 0 320 142" className="w-full rounded-xl bg-mq-surface-2/60 p-2" role="img" aria-label="Sistem linear dan determinan Cramer">
+          <line x1={20} y1={102} x2={300} y2={102} stroke="#94a3b8" strokeWidth={1.2} />
+          <line x1={50} y1={14} x2={50} y2={114} stroke="#94a3b8" strokeWidth={1.2} />
+          <line x1={l1.x1} y1={l1.y1} x2={l1.x2} y2={l1.y2} stroke="#4f46e5" strokeWidth={2.5} />
+          <line x1={l2.x1} y1={l2.y1} x2={l2.x2} y2={l2.y2} stroke="#10b981" strokeWidth={2.5} />
+          <line x1={sx0} y1={sy1} x2={sx0} y2={sy2} stroke="#f59e0b" strokeWidth={2} strokeDasharray="3 3" />
+          <circle cx={sx0} cy={sy1} r={4} fill="#4f46e5" />
+          <circle cx={sx0} cy={sy2} r={4} fill="#10b981" />
+          {hasUnique && <circle cx={toLinX(ix)} cy={toLinY(iy)} r={5.5} className="fill-mq-primary stroke-white" strokeWidth={1.5} />}
+          <text x={160} y={130} textAnchor="middle" className="fill-mq-text text-[10.5px] font-bold">
+            Det={det} {hasUnique ? `• Titik (${ix.toFixed(1)}, ${iy.toFixed(1)})` : '• Sejajar'} • x₀={x0}: y₁={y1AtX0.toFixed(1)}, y₂={y2AtX0.toFixed(1)}
           </text>
         </svg>
         <SimButton
@@ -1162,7 +1292,7 @@ export function CalculusTangentAreaSim({ params, zone, buttonMinClass, onInterac
             onInteract('Titik uji SPL digeser');
           }}
         >
-          Uji Kombinasi Linear ({x0})
+          Uji Kombinasi Linear (x₀ = {x0})
         </SimButton>
       </div>
     );

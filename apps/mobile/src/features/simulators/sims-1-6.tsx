@@ -597,6 +597,7 @@ export function FractionBarPizzaSim({ params, zone, buttonMinClass, onInteract }
   const valA = numA / denA;
   const valB = numB / denB;
   const cmpText = Math.abs(valA - valB) < 1e-9 ? '=' : valA > valB ? '>' : '<';
+  const canDoubleA = denA * 2 <= 12 && numA * 2 <= 12;
 
   return (
     <div className="flex flex-col gap-3">
@@ -679,9 +680,11 @@ export function FractionBarPizzaSim({ params, zone, buttonMinClass, onInteract }
           {mode !== 'decimal' && (
             <SimButton
               buttonMinClass={buttonMinClass}
+              disabled={!canDoubleA}
               onClick={() => {
+                if (!canDoubleA) return;
                 setNumA((n) => n * 2);
-                setDenA((d) => Math.min(12, d * 2));
+                setDenA((d) => d * 2);
                 onInteract('Pecahan senilai dibuat');
               }}
             >

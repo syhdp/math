@@ -215,4 +215,171 @@ describe('Task 7: 12 Parameterized Interactive Explore Simulators', () => {
       unmount();
     }
   });
+
+  describe('Review Fix Round 1 regressions', () => {
+    it('guards Kali 2 (Senilai) in FractionBarPizzaSim when denA * 2 > 12 so false fractions like 6/12 are never produced', () => {
+      const { container } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="fraction-bar"
+            params={{ mode: 'equivalent', numA: 3, denA: 8, numB: 1, denB: 2 }}
+            zone="petualang"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      const doubleBtn = screen.getByRole('button', { name: /Kali 2 \(Senilai\)/i });
+      expect(doubleBtn).toBeDisabled();
+      fireEvent.click(doubleBtn);
+      expect(container.textContent).toContain('3/8');
+      expect(container.textContent).not.toContain('6/12');
+    });
+
+    it('computes exact even-length median (22.5) and renders SVG path slices in DataChartProbabilitySim pie mode', () => {
+      const { container } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="data-probability"
+            params={{ mode: 'charts', values: '20,35,25,20' }}
+            zone="petualang"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      expect(container.textContent).toContain('Median: 22.5');
+      expect(container.textContent).not.toContain('Median: 25');
+
+      fireEvent.click(screen.getByRole('button', { name: /Diagram Lingkaran/i }));
+      const paths = container.querySelectorAll('svg path');
+      expect(paths.length).toBeGreaterThanOrEqual(4);
+    });
+
+    it('makes AlgebraBalanceSim spldv mode responsive to params and offset without +- formatting bugs', () => {
+      const { container, unmount } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="algebra-balance"
+            params={{ mode: 'spldv', x: 4, y: 1 }}
+            zone="petualang"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      const svg = container.querySelector('svg');
+      expect(svg?.textContent).toContain('9');
+      fireEvent.click(screen.getByRole('button', { name: /Kurangi 1 kedua sisi/i }));
+      expect(svg?.textContent).toContain('8');
+      expect(svg?.textContent).not.toContain('+-');
+      unmount();
+
+      const { container: plsvContainer } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="algebra-balance"
+            params={{ mode: 'plsv', a: 2, b: 1, rhs: 7 }}
+            zone="petualang"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      const subtractBtn = screen.getByRole('button', { name: /Kurangi 1 kedua sisi/i });
+      fireEvent.click(subtractBtn);
+      fireEvent.click(subtractBtn);
+      const plsvSvg = plsvContainer.querySelector('svg');
+      expect(plsvSvg?.textContent).not.toContain('+-');
+      expect(plsvSvg?.textContent).toContain('- 1');
+    });
+
+    it('resets SimulatorHost hasInteracted and simulator state when params change even with identical kind and mode', () => {
+      const onComplete = vi.fn();
+      const { container, rerender } = render(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="counting-blocks"
+            params={{ mode: 'count', initialCount: 5, maxCount: 20, groupByTen: true }}
+            zone="petualang"
+            onComplete={onComplete}
+          />
+        </ZoneProvider>,
+      );
+
+      const continueBtn = screen.getByRole('button', { name: /Lanjut ke Materi/i });
+      expect(continueBtn).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: /Tambah balok|\+/i }));
+      expect(continueBtn).toBeEnabled();
+      expect(container.textContent).toContain('6');
+
+      rerender(
+        <ZoneProvider zone="petualang">
+          <SimulatorHost
+            kind="counting-blocks"
+            params={{ mode: 'count', initialCount: 9, maxCount: 20, groupByTen: true }}
+            zone="petualang"
+            onComplete={onComplete}
+          />
+        </ZoneProvider>,
+      );
+
+      expect(screen.getByRole('button', { name: /Lanjut ke Materi/i })).toBeDisabled();
+      expect(container.textContent).toContain('9');
+    });
+
+    it('formats non-integer antiderivatives as clean fractions and updates SVG dynamically in linear-algebra mode', () => {
+      const { container, unmount } = render(
+        <ZoneProvider zone="master">
+          <SimulatorHost
+            kind="calculus-tangent-area"
+            params={{ mode: 'indefinite-integral', coeff: 2, power: 2 }}
+            zone="master"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      expect(container.textContent).toContain('(2/3)x^3');
+      expect(container.textContent).not.toContain('0.66666666');
+      unmount();
+
+      const { container: laContainer, unmount: unmountLa } = render(
+        <ZoneProvider zone="master">
+          <SimulatorHost
+            kind="calculus-tangent-area"
+            params={{ mode: 'linear-algebra', a: 2, b: 1, c: 1, d: 3 }}
+            zone="master"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+
+      const getLineCoords = (root: HTMLElement) =>
+        Array.from(root.querySelectorAll('svg line')).map((el) =>
+          [el.getAttribute('x1'), el.getAttribute('y1'), el.getAttribute('x2'), el.getAttribute('y2')].join(','),
+        );
+
+      const initialLines = getLineCoords(laContainer);
+      const initialText = laContainer.querySelector('svg')?.textContent ?? '';
+      fireEvent.click(screen.getByRole('button', { name: /Uji Kombinasi Linear/i }));
+      const updatedLines = getLineCoords(laContainer);
+      const updatedText = laContainer.querySelector('svg')?.textContent ?? '';
+      expect(updatedLines).not.toEqual(initialLines);
+      expect(updatedText).not.toEqual(initialText);
+      unmountLa();
+
+      const { container: laContainer2 } = render(
+        <ZoneProvider zone="master">
+          <SimulatorHost
+            kind="calculus-tangent-area"
+            params={{ mode: 'linear-algebra', a: 1, b: 2, c: 3, d: 1 }}
+            zone="master"
+            onComplete={vi.fn()}
+          />
+        </ZoneProvider>,
+      );
+      expect(getLineCoords(laContainer2)).not.toEqual(initialLines);
+    });
+  });
 });

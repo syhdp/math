@@ -144,6 +144,11 @@ export interface SimulatorHostProps {
   onComplete: () => void;
 }
 
+function serializeParams(params: SimulatorParams): string {
+  const sortedEntries = Object.entries(params).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(sortedEntries);
+}
+
 /**
  * Shared Stage 1 (`Explore`) host wrapping all 12 parameterized SVG simulators.
  * Tracks learner interaction before enabling `"Lanjut ke Materi"` and adapts UI & TTS per zone.
@@ -155,7 +160,8 @@ export function SimulatorHost({ kind, params = {}, zone, onComplete }: Simulator
   const buttonMinClass = isCilik ? 'min-h-[56px] min-w-[56px]' : 'min-h-[44px] min-w-[44px]';
 
   const entry = SIMULATOR_REGISTRY[kind];
-  const simKey = useMemo(() => `${kind}:${String(params.mode ?? 'default')}`, [kind, params.mode]);
+  const serializedParams = useMemo(() => serializeParams(params), [params]);
+  const simKey = `${kind}:${serializedParams}`;
 
   const [hasInteracted, setHasInteracted] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
