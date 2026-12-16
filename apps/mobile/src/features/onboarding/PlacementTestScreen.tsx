@@ -37,51 +37,70 @@ export function PlacementTestScreen({ age, onComplete, onCancel }: PlacementTest
   );
   const [textAnswer, setTextAnswer] = useState('');
   const [finalResult, setFinalResult] = useState<PlacementResult | null>(null);
+  const [pendingCompletedState, setPendingCompletedState] = useState<PlacementState | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const currentQuestion = placementState.currentQuestion;
   const activePrompt = currentQuestion?.question.prompt ?? '';
 
   useEffect(() => {
-    if (!ttsEnabled || !isCilik || !activePrompt || finalResult) return;
+    if (!ttsEnabled || !isCilik || !activePrompt || finalResult || pendingCompletedState) return;
     void ttsService.speak(activePrompt, zone);
-  }, [activePrompt, finalResult, isCilik, ttsEnabled, zone]);
+  }, [activePrompt, finalResult, isCilik, pendingCompletedState, ttsEnabled, zone]);
 
   const placedWorld = useMemo(() => {
     if (!finalResult) return undefined;
     return WORLDS.find((w) => w.order === finalResult.targetWorldNumber);
   }, [finalResult]);
 
+  async function persistPlacementCompletion(completedState: PlacementState) {
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      const result = finalizePlacement(completedState);
+      const userId = session?.userId ?? profile?.userId ?? 'local-learner';
+      const records = buildPlacementProgressRecords(userId, result);
+      await localStore.bulkUpsertTopicProgress(records);
+
+      if (session) {
+        await loadUserData(session);
+      } else {
+        const merged: Record<string, TopicProgress> = { ...useAppStore.getState().progressMap };
+        for (const rec of records) {
+          merged[rec.topicId] = rec;
+        }
+        useAppStore.setState({ progressMap: merged });
+      }
+
+      setPlacementState(completedState);
+      setPendingCompletedState(null);
+      setTextAnswer('');
+      setFinalResult(result);
+    } catch {
+      setPendingCompletedState(completedState);
+      setSaveError(
+        'Gagal menyimpan hasil tes penempatan. Periksa penyimpanan lokal lalu coba simpan ulang.',
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleAnswer(rawAnswer: string) {
-    if (isSaving || !currentQuestion || finalResult) return;
+    if (isSaving || !currentQuestion || finalResult || pendingCompletedState) return;
     const evaluation = evaluateAnswer(currentQuestion.question, rawAnswer);
     const nextState = submitPlacementAnswer(placementState, evaluation.isCorrect);
-    setPlacementState(nextState);
-    setTextAnswer('');
 
-    if (nextState.isComplete || !nextState.currentQuestion) {
-      setIsSaving(true);
-      try {
-        const result = finalizePlacement(nextState);
-        const userId = session?.userId ?? profile?.userId ?? 'local-learner';
-        const records = buildPlacementProgressRecords(userId, result);
-        await localStore.bulkUpsertTopicProgress(records);
-
-        if (session) {
-          await loadUserData(session);
-        } else {
-          const merged: Record<string, TopicProgress> = { ...useAppStore.getState().progressMap };
-          for (const rec of records) {
-            merged[rec.topicId] = rec;
-          }
-          useAppStore.setState({ progressMap: merged });
-        }
-
-        setFinalResult(result);
-      } finally {
-        setIsSaving(false);
-      }
+    if (!nextState.isComplete && nextState.currentQuestion) {
+      setPlacementState(nextState);
+      setTextAnswer('');
+      setSaveError(null);
+      return;
     }
+
+    setPendingCompletedState(nextState);
+    await persistPlacementCompletion(nextState);
   }
 
   if (finalResult) {
@@ -146,6 +165,41 @@ export function PlacementTestScreen({ age, onComplete, onCancel }: PlacementTest
         >
           Lanjut ke Peta Dunia
         </button>
+      </section>
+    );
+  }
+
+  if (pendingCompletedState && saveError) {
+    return (
+      <section className="mx-auto flex max-w-2xl flex-col gap-4 rounded-mq-card border border-mq-border bg-mq-surface p-6 shadow-sm">
+        <span className="w-fit rounded-full bg-mq-surface-2 px-3 py-1 text-xs font-semibold text-mq-primary">
+          Tes Penempatan Selesai
+        </span>
+        <h1 className="text-xl font-bold text-mq-text">Penyimpanan Hasil Tertunda</h1>
+        <p
+          role="alert"
+          className="rounded-xl border border-mq-border bg-mq-surface-2 p-4 text-sm font-medium text-mq-text"
+        >
+          {saveError}
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={onCancel}
+            className={`rounded-xl border border-mq-border px-4 py-2 text-sm font-medium text-mq-muted hover:text-mq-text ${buttonMinClass}`}
+          >
+            Kembali
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => void persistPlacementCompletion(pendingCompletedState)}
+            className={`rounded-xl bg-mq-primary px-5 py-3 font-semibold text-mq-primary-fg ${buttonMinClass}`}
+          >
+            {isSaving ? 'Menyimpan...' : 'Coba Simpan Ulang'}
+          </button>
+        </div>
       </section>
     );
   }

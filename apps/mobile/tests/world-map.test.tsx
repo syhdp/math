@@ -392,4 +392,115 @@ describe('Task 6: Onboarding, Adaptive Placement, & Guided Free-Browse 12-World 
     });
     expect(world1Btn.className).toContain('min-h-[56px]');
   });
+
+  it('allows multi-digit age typing ("1" then "5") in OnboardingFlow without premature clamping and selects master zone', async () => {
+    const session = makeSession('u-multi-age');
+    useAppStore.setState({ session, profile: null, progressMap: {} });
+    const createProfileSpy = vi.spyOn(useAppStore.getState(), 'createOrUpdateProfile');
+    const onCompleted = vi.fn();
+
+    render(
+      <ZoneProvider zone="petualang">
+        <OnboardingFlow onCompleted={onCompleted} />
+      </ZoneProvider>,
+    );
+
+    const ageInput = screen.getByLabelText(/Usia \(5–20 tahun\)/i) as HTMLInputElement;
+
+    // Clear and type "1" as the first digit of "15"
+    fireEvent.change(ageInput, { target: { value: '' } });
+    expect(ageInput.value).toBe('');
+
+    fireEvent.change(ageInput, { target: { value: '1' } });
+    expect(ageInput.value).toBe('1');
+
+    fireEvent.change(ageInput, { target: { value: '15' } });
+    expect(ageInput.value).toBe('15');
+    expect(screen.getByText(/Rekomendasi:\s*Zona Master/i)).toBeInTheDocument();
+
+    const masterZoneBtn = screen.getByRole('button', { name: /Zona Master/i });
+    expect(masterZoneBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Step buttons keep both age and ageInputText synchronized
+    fireEvent.click(screen.getByRole('button', { name: /Tambah usia/i }));
+    expect(ageInput.value).toBe('16');
+    fireEvent.click(screen.getByRole('button', { name: /Kurangi usia/i }));
+    expect(ageInput.value).toBe('15');
+
+    // Out-of-range typed value clamps on blur, then restore 15 before submit
+    fireEvent.change(ageInput, { target: { value: '25' } });
+    expect(ageInput.value).toBe('25');
+    fireEvent.blur(ageInput);
+    expect(ageInput.value).toBe('20');
+
+    fireEvent.change(ageInput, { target: { value: '15' } });
+    expect(ageInput.value).toBe('15');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Mulai dari Awal \(Dunia 1\)/i }));
+    });
+
+    expect(createProfileSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u-multi-age',
+        age: 15,
+        activeZone: 'master',
+      }),
+    );
+    await waitFor(() => {
+      expect(onCompleted).toHaveBeenCalledWith(1);
+    });
+  });
+
+  it('shows an Indonesian error with retry when localStore.bulkUpsertTopicProgress fails during placement finalization, and recovers on retry', async () => {
+    const session = makeSession('u-place-err');
+    const profile = makeProfile({ userId: 'u-place-err', age: 13, activeZone: 'petualang' });
+    await localStore.saveSession(session);
+    await localStore.saveProfile(profile);
+    useAppStore.setState({ session, profile, progressMap: {} });
+
+    const bulkSpy = vi
+      .spyOn(localStore, 'bulkUpsertTopicProgress')
+      .mockRejectedValueOnce(new Error('IndexedDB write failed'))
+      .mockResolvedValue(undefined);
+    const loadSpy = vi.spyOn(useAppStore.getState(), 'loadUserData');
+    const onComplete = vi.fn();
+
+    render(
+      <ZoneProvider zone="petualang">
+        <PlacementTestScreen age={13} onComplete={onComplete} onCancel={vi.fn()} />
+      </ZoneProvider>,
+    );
+
+    for (let i = 0; i < 10; i += 1) {
+      const choiceButtons = screen.getAllByTestId('placement-choice');
+      await act(async () => {
+        fireEvent.click(choiceButtons[0]);
+      });
+    }
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/Gagal menyimpan hasil tes penempatan/i);
+    });
+
+    // Must not leave a broken empty question form ("Soal 11 dari 10" or "Kirim Jawaban")
+    expect(screen.queryByRole('button', { name: /Kirim Jawaban/i })).not.toBeInTheDocument();
+
+    const retryBtn = screen.getByRole('button', { name: /Coba Simpan Ulang/i });
+    expect(retryBtn).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(retryBtn);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hasil Tes Penempatan/i)).toBeInTheDocument();
+    });
+
+    expect(bulkSpy).toHaveBeenCalledTimes(2);
+    expect(loadSpy).toHaveBeenCalledWith(session);
+
+    fireEvent.click(screen.getByRole('button', { name: /Lanjut ke Peta Dunia/i }));
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
 });

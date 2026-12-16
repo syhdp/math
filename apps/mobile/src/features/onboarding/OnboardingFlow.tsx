@@ -31,6 +31,7 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
 
   const initialAge = profile?.age ?? 10;
   const [age, setAge] = useState<number>(initialAge);
+  const [ageInputText, setAgeInputText] = useState<string>(String(initialAge));
   const [selectedZone, setSelectedZone] = useState<AgeZone>(
     profile?.activeZone ?? resolveZoneFromAge(initialAge),
   );
@@ -53,13 +54,43 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
     );
   }, [selectedZone, step, ttsEnabled]);
 
-  function handleAgeChange(nextRawAge: number) {
+  function applyAge(nextRawAge: number) {
     const safeAge = clampAge(nextRawAge);
     setAge(safeAge);
+    setAgeInputText(String(safeAge));
     setSelectedZone(resolveZoneFromAge(safeAge));
   }
 
-  function buildProfile(zoneToSave: AgeZone): UserProfile {
+  function handleAgeInputChange(rawValue: string) {
+    setAgeInputText(rawValue);
+    const trimmed = rawValue.trim();
+    if (trimmed === '') return;
+
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 20) {
+      const safeAge = Math.round(parsed);
+      setAge(safeAge);
+      setSelectedZone(resolveZoneFromAge(safeAge));
+    }
+  }
+
+  function commitAgeInput(): { committedAge: number; zoneToUse: AgeZone } {
+    const trimmed = ageInputText.trim();
+    const parsed = trimmed === '' ? NaN : Number(trimmed);
+    const committedAge = Number.isFinite(parsed) ? clampAge(parsed) : clampAge(age);
+
+    setAgeInputText(String(committedAge));
+    if (committedAge !== age) {
+      const nextZone = resolveZoneFromAge(committedAge);
+      setAge(committedAge);
+      setSelectedZone(nextZone);
+      return { committedAge, zoneToUse: nextZone };
+    }
+
+    return { committedAge, zoneToUse: selectedZone };
+  }
+
+  function buildProfile(zoneToSave: AgeZone, ageToSave: number): UserProfile {
     const nowIso = new Date().toISOString();
     const userId = session?.userId ?? profile?.userId ?? 'local-learner';
     const cleanName = displayName.trim() || 'Pelajar MathQuest';
@@ -67,7 +98,7 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
     return {
       userId,
       displayName: cleanName,
-      age,
+      age: ageToSave,
       activeZone: zoneToSave,
       avatarConfig: profile?.avatarConfig ?? { baseId: 'garuda', accessories: [] },
       totalXp: profile?.totalXp ?? 0,
@@ -82,9 +113,10 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
 
   async function handleStartFromWorldOne() {
     if (isSaving) return;
+    const { committedAge, zoneToUse } = commitAgeInput();
     setIsSaving(true);
     try {
-      await createOrUpdateProfile(buildProfile(selectedZone));
+      await createOrUpdateProfile(buildProfile(zoneToUse, committedAge));
       onCompleted(1);
     } finally {
       setIsSaving(false);
@@ -93,9 +125,10 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
 
   async function handleStartPlacement() {
     if (isSaving) return;
+    const { committedAge, zoneToUse } = commitAgeInput();
     setIsSaving(true);
     try {
-      await createOrUpdateProfile(buildProfile(selectedZone));
+      await createOrUpdateProfile(buildProfile(zoneToUse, committedAge));
       setStep('placement');
     } finally {
       setIsSaving(false);
@@ -189,7 +222,7 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
             <button
               type="button"
               aria-label="Kurangi usia"
-              onClick={() => handleAgeChange(age - 1)}
+              onClick={() => applyAge(age - 1)}
               className={`rounded-xl border border-mq-border bg-mq-surface-2 px-4 font-bold text-mq-text ${effectiveBtnClass}`}
             >
               -
@@ -199,14 +232,17 @@ export function OnboardingFlow({ onCompleted }: OnboardingFlowProps) {
               type="number"
               min={5}
               max={20}
-              value={age}
-              onChange={(e) => handleAgeChange(Number(e.target.value))}
+              value={ageInputText}
+              onChange={(e) => handleAgeInputChange(e.target.value)}
+              onBlur={() => {
+                commitAgeInput();
+              }}
               className="w-24 rounded-xl border border-mq-border bg-mq-surface px-3 py-2.5 text-center text-lg font-bold text-mq-text"
             />
             <button
               type="button"
               aria-label="Tambah usia"
-              onClick={() => handleAgeChange(age + 1)}
+              onClick={() => applyAge(age + 1)}
               className={`rounded-xl border border-mq-border bg-mq-surface-2 px-4 font-bold text-mq-text ${effectiveBtnClass}`}
             >
               +
