@@ -503,4 +503,22 @@ describe('Task 6: Onboarding, Adaptive Placement, & Guided Free-Browse 12-World 
     fireEvent.click(screen.getByRole('button', { name: /Lanjut ke Peta Dunia/i }));
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
+
+  it('renders KaTeX math in PlacementTestScreen prompts and choices without leaking raw $ delimiters', () => {
+    const { container } = render(
+      <ZoneProvider zone="master">
+        <PlacementTestScreen age={16} onComplete={vi.fn()} onCancel={vi.fn()} />
+      </ZoneProvider>,
+    );
+
+    // Age 16 starts at Dunia 8 (w8-c1-t1), whose promptKatex contains LaTeX math
+    expect(container.querySelectorAll('.katex').length).toBeGreaterThan(0);
+
+    // Advance by answering until we verify choice buttons or prompt never leak raw $...$
+    const choiceButtons = screen.getAllByTestId('placement-choice');
+    for (const btn of choiceButtons) {
+      expect(btn.getAttribute('aria-label')).not.toContain('$');
+      expect(btn.textContent).not.toMatch(/\$[^$]+\$/);
+    }
+  });
 });

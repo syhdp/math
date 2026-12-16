@@ -8,6 +8,7 @@ import {
   type PlacementState,
 } from '@mathquest/math-engine';
 import type { PlacementResult, TopicProgress } from '@mathquest/shared';
+import { KaTeXText } from '../../components/KaTeXText';
 import { ttsService } from '../../services/tts';
 import { localStore } from '../../storage/localStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -46,7 +47,7 @@ export function PlacementTestScreen({ age, onComplete, onCancel }: PlacementTest
 
   useEffect(() => {
     if (!ttsEnabled || !isCilik || !activePrompt || finalResult || pendingCompletedState) return;
-    void ttsService.speak(activePrompt, zone);
+    void ttsService.speak(activePrompt.replace(/\$/g, ''), zone);
   }, [activePrompt, finalResult, isCilik, pendingCompletedState, ttsEnabled, zone]);
 
   const placedWorld = useMemo(() => {
@@ -224,7 +225,14 @@ export function PlacementTestScreen({ age, onComplete, onCancel }: PlacementTest
 
       {questionObj && (
         <div className="rounded-mq-card border border-mq-border bg-mq-surface-2 p-4">
-          <p className="text-base font-medium text-mq-text">{questionObj.prompt}</p>
+          <p className="text-base font-medium text-mq-text">
+            <KaTeXText text={questionObj.prompt} />
+          </p>
+          {questionObj.promptKatex && (
+            <div className="mt-3 rounded-lg border border-mq-border bg-mq-surface px-4 py-2 text-center text-base font-semibold text-mq-text">
+              <KaTeXText text={questionObj.promptKatex} />
+            </div>
+          )}
         </div>
       )}
 
@@ -235,11 +243,13 @@ export function PlacementTestScreen({ age, onComplete, onCancel }: PlacementTest
               key={choice}
               type="button"
               data-testid="placement-choice"
+              data-choice-value={choice}
+              aria-label={choice.replace(/\$/g, '')}
               disabled={isSaving}
               onClick={() => void handleAnswer(choice)}
               className={`rounded-xl border border-mq-border bg-mq-surface px-4 py-3 text-left font-semibold text-mq-text transition hover:border-mq-primary hover:bg-mq-surface-2 ${buttonMinClass}`}
             >
-              {choice}
+              <KaTeXText text={choice} />
             </button>
           ))}
         </div>

@@ -667,7 +667,9 @@ export const GENERATORS_WORLDS_7_TO_12: Record<string, TopicGenerator> = {
   'w10-c1-t2': (ctx) => {
     const x1 = randInt(ctx.rng, 1, 4);
     const dx = randInt(ctx.rng, 2, 5);
-    const m = randInt(ctx.rng, -3, 4) || 2;
+    const m = ctx.forceWordProblem
+      ? randInt(ctx.rng, 1, 5)
+      : randInt(ctx.rng, -3, 4) || 2;
     const y1 = randInt(ctx.rng, 1, 6);
     const x2 = x1 + dx;
     const y2 = y1 + m * dx;

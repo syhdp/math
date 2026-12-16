@@ -1,11 +1,14 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import 'fake-indexeddb/auto';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppPolicy, AuthSession } from '@mathquest/shared';
 import { GateApiError, type GateApiClient } from '../src/gate/gateApi';
 import type { GateLocalStore } from '../src/gate/startupGate';
 import { AutoCloseScreen } from '../src/gate/AutoCloseScreen';
 import { StartupGateScreen } from '../src/gate/StartupGateScreen';
+import { localStore } from '../src/storage/localStore';
+import { useAppStore } from '../src/store/useAppStore';
 
 const exitAppMock = vi.fn().mockResolvedValue(undefined);
 
@@ -424,6 +427,104 @@ describe('AutoCloseScreen & StartupGateScreen UI', () => {
     // Retry once online & valid succeeds
     await act(async () => {
       fireEvent.click(submitButton);
+    });
+    expect(onAuthenticated).toHaveBeenCalledTimes(1);
+  });
+
+  it('StartupGateScreen transitions cleanly out of checking state when loadUserData fails in runGate', async () => {
+    const existingSession: AuthSession = {
+      token: 'tok-cached',
+      userId: 'user-cached',
+      username: 'cached_user',
+      displayName: 'Cached User',
+      activatedAt: '2026-12-16T01:00:00.000Z',
+      lastVerifiedAt: '2026-12-16T01:00:00.000Z',
+    };
+    await localStore.saveSession(existingSession);
+
+    const loadSpy = vi
+      .spyOn(useAppStore.getState(), 'loadUserData')
+      .mockRejectedValueOnce(new Error('Dexie read failed'));
+
+    const api = createMockApi({
+      fetchPolicy: vi.fn().mockResolvedValue(makePolicy()),
+      verifySession: vi.fn().mockResolvedValue({
+        valid: true,
+        user: {
+          userId: 'user-cached',
+          username: 'cached_user',
+          displayName: 'Cached User',
+        },
+      }),
+    });
+    const onAuthenticated = vi.fn();
+
+    render(<StartupGateScreen onAuthenticated={onAuthenticated} gateApi={api} />);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Memeriksa akses/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Dexie read failed/i);
+    expect(onAuthenticated).not.toHaveBeenCalled();
+    expect(loadSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        token: existingSession.token,
+        userId: existingSession.userId,
+        username: existingSession.username,
+      }),
+    );
+  });
+
+  it('StartupGateScreen keeps recoveryModal visible with error alert when saveSession fails and succeeds on retry', async () => {
+    const store = createMemoryGateStore({ session: null, policy: null });
+    vi.mocked(store.saveSession)
+      .mockRejectedValueOnce(new Error('Gagal menulis ke penyimpanan lokal'))
+      .mockResolvedValue(undefined);
+
+    const api = createMockApi({
+      fetchPolicy: vi.fn().mockResolvedValue(makePolicy()),
+      register: vi.fn().mockResolvedValue({
+        token: 'reg-jwt-retry',
+        recoveryCode: 'MQ-RETRY-1111-2222',
+        user: {
+          userId: 'user-retry',
+          username: 'retry_user',
+          displayName: 'Retry User',
+        },
+      }),
+    });
+    const onAuthenticated = vi.fn();
+
+    render(<StartupGateScreen onAuthenticated={onAuthenticated} gateApi={api} store={store} />);
+
+    fireEvent.click(await screen.findByRole('tab', { name: /Daftar/i }));
+    fireEvent.change(screen.getByLabelText(/^Username$/i), { target: { value: 'retry_user' } });
+    fireEvent.change(screen.getByLabelText(/Nama Panggilan/i), { target: { value: 'Retry User' } });
+    fireEvent.change(screen.getByLabelText(/^Kata Sandi$/i), { target: { value: 'rahasia123' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Daftar Akun/i }));
+    });
+
+    expect(await screen.findByText('MQ-RETRY-1111-2222')).toBeInTheDocument();
+
+    // First confirmation fails in saveSession -> modal MUST stay visible with alert
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Saya Sudah Simpan Kode' }));
+    });
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('MQ-RETRY-1111-2222')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Gagal menulis ke penyimpanan lokal/i);
+    expect(onAuthenticated).not.toHaveBeenCalled();
+
+    // Retry succeeds -> modal closes and authenticates
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Saya Sudah Simpan Kode' }));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(onAuthenticated).toHaveBeenCalledTimes(1);
   });

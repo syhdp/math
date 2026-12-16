@@ -119,9 +119,10 @@ export function AutoCloseScreen({
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-mq-bg p-6">
-      <section
-        role="alertdialog"
+    <main className="flex min-h-screen items-center justify-center bg-mq-bg pt-safe pb-safe">
+      <div className="flex w-full justify-center p-6">
+        <section
+          role="alertdialog"
         aria-labelledby="autoclose-title"
         aria-describedby="autoclose-message"
         className="w-full max-w-md rounded-mq-card border border-mq-border bg-mq-surface p-6 text-center shadow-lg"
@@ -171,7 +172,8 @@ export function AutoCloseScreen({
           <Power className="h-4 w-4" aria-hidden="true" />
           Tutup Aplikasi Sekarang
         </button>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

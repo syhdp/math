@@ -8,9 +8,11 @@
     "apps/*"
   ],
   "scripts": {
+    "pretest": "npm run build:deps",
     "test": "vitest run",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build:deps": "npm run build -w @mathquest/shared && npm run build -w @mathquest/curriculum && npm run build -w @mathquest/math-engine",
+    "typecheck": "npm run build:deps && npm run typecheck -w @mathquest/shared && npm run typecheck -w @mathquest/curriculum && npm run typecheck -w @mathquest/math-engine && npm run typecheck -w @mathquest/server && npm run typecheck -w @mathquest/mobile",
+    "build": "npm run build -w @mathquest/shared && npm run build -w @mathquest/curriculum && npm run build -w @mathquest/math-engine && npm run build -w @mathquest/server && npm run build -w @mathquest/mobile"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

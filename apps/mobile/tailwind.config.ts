@@ -11,6 +11,7 @@ const config: Config = {
         'mq-primary': 'var(--mq-primary)',
         'mq-primary-fg': 'var(--mq-primary-fg)',
         'mq-accent': 'var(--mq-accent)',
+        'mq-gold': 'var(--mq-gold)',
         'mq-text': 'var(--mq-text)',
         'mq-muted': 'var(--mq-muted)',
         'mq-border': 'var(--mq-border)',

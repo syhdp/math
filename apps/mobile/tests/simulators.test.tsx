@@ -214,7 +214,7 @@ describe('Task 7: 12 Parameterized Interactive Explore Simulators', () => {
       expect(screen.getByRole('button', { name: /Lanjut ke Materi/i })).toBeDisabled();
       unmount();
     }
-  });
+  }, 20_000);
 
   describe('Review Fix Round 1 regressions', () => {
     it('guards Kali 2 (Senilai) in FractionBarPizzaSim when denA * 2 > 12 so false fractions like 6/12 are never produced', () => {

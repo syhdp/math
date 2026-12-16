@@ -99,6 +99,8 @@ export function StartupGateScreen({
 
   // One-time recovery code modal
   const [recoveryModal, setRecoveryModal] = useState<RecoveryModalState | null>(null);
+  const [confirmingRecovery, setConfirmingRecovery] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const onAuthenticatedRef = useRef(onAuthenticated);
   onAuthenticatedRef.current = onAuthenticated;
@@ -116,43 +118,56 @@ export function StartupGateScreen({
 
     async function runGate() {
       setPhase('checking');
-      const decision = await evaluateStartupGate({
-        localStore: activeStore,
-        api,
-        appVersionCode,
-      });
-
-      if (cancelled) {
-        return;
-      }
-
-      if (decision.policy) {
-        setPolicy(decision.policy);
-      }
-
-      if ((decision.outcome === 'ALLOW_ONLINE' || decision.outcome === 'ALLOW_OFFLINE') && decision.session) {
-        if (activeStore === localStore && typeof indexedDB !== 'undefined') {
-          await useAppStore.getState().loadUserData(decision.session);
-        }
-        if (!cancelled) {
-          onAuthenticatedRef.current(decision.session);
-        }
-        return;
-      }
-
-      if (decision.outcome === 'AUTO_CLOSE') {
-        setAutoCloseState({
-          reasonCode: decision.reasonCode ?? 'OFFLINE_REQUIRED',
-          message:
-            decision.message ??
-            'Aplikasi tidak dapat dilanjutkan saat ini. Silakan periksa koneksi atau versi aplikasi.',
-          updateUrl: decision.updateUrl,
+      try {
+        const decision = await evaluateStartupGate({
+          localStore: activeStore,
+          api,
+          appVersionCode,
         });
-        setPhase('auto-close');
-        return;
-      }
 
-      setPhase('auth');
+        if (cancelled) {
+          return;
+        }
+
+        if (decision.policy) {
+          setPolicy(decision.policy);
+        }
+
+        if ((decision.outcome === 'ALLOW_ONLINE' || decision.outcome === 'ALLOW_OFFLINE') && decision.session) {
+          if (activeStore === localStore && typeof indexedDB !== 'undefined') {
+            await useAppStore.getState().loadUserData(decision.session);
+          }
+          if (!cancelled) {
+            onAuthenticatedRef.current(decision.session);
+          }
+          return;
+        }
+
+        if (decision.outcome === 'AUTO_CLOSE') {
+          setAutoCloseState({
+            reasonCode: decision.reasonCode ?? 'OFFLINE_REQUIRED',
+            message:
+              decision.message ??
+              'Aplikasi tidak dapat dilanjutkan saat ini. Silakan periksa koneksi atau versi aplikasi.',
+            updateUrl: decision.updateUrl,
+          });
+          setPhase('auto-close');
+          return;
+        }
+
+        setPhase('auth');
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setErrorMessage(
+          extractErrorMessage(
+            error,
+            'Gagal mengakses penyimpanan lokal perangkat. Silakan masuk kembali atau coba lagi.',
+          ),
+        );
+        setPhase('auth');
+      }
     }
 
     void runGate();
@@ -249,6 +264,7 @@ export function StartupGateScreen({
       });
       const pendingSession = buildAuthSession(response.token, response.user);
       setCopiedCode(false);
+      setRecoveryError(null);
       setRecoveryModal({
         code: response.recoveryCode,
         mode: 'register',
@@ -282,6 +298,7 @@ export function StartupGateScreen({
         newPassword: resetNewPassword,
       });
       setCopiedCode(false);
+      setRecoveryError(null);
       setRecoveryModal({
         code: response.newRecoveryCode,
         mode: 'reset',
@@ -297,17 +314,31 @@ export function StartupGateScreen({
   };
 
   const handleConfirmRecoveryModal = async () => {
-    if (!recoveryModal) {
+    if (!recoveryModal || confirmingRecovery) {
       return;
     }
     const current = recoveryModal;
-    setRecoveryModal(null);
+    setRecoveryError(null);
 
     if (current.mode === 'register' && current.pendingSession) {
-      await finalizeAuthentication(current.pendingSession);
+      setConfirmingRecovery(true);
+      try {
+        await finalizeAuthentication(current.pendingSession);
+        setRecoveryModal(null);
+      } catch (error) {
+        setRecoveryError(
+          extractErrorMessage(
+            error,
+            'Gagal menyimpan sesi akun ke penyimpanan lokal. Silakan coba lagi.',
+          ),
+        );
+      } finally {
+        setConfirmingRecovery(false);
+      }
       return;
     }
 
+    setRecoveryModal(null);
     setTab('login');
     if (current.usernameHint) {
       setLoginIdentifier(current.usernameHint);
@@ -344,19 +375,22 @@ export function StartupGateScreen({
 
   if (phase === 'checking') {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-mq-bg p-6">
-        <section className="flex w-full max-w-sm flex-col items-center gap-3 rounded-mq-card border border-mq-border bg-mq-surface p-6 text-center shadow-sm">
-          <Loader2 className="h-8 w-8 animate-spin text-mq-primary" aria-hidden="true" />
-          <h1 className="text-lg font-bold text-mq-text">MathQuest ID</h1>
-          <p className="text-sm text-mq-muted">Memeriksa akses & kebijakan aplikasi...</p>
-        </section>
+      <main className="flex min-h-screen items-center justify-center bg-mq-bg pt-safe pb-safe">
+        <div className="flex w-full justify-center p-6">
+          <section className="flex w-full max-w-sm flex-col items-center gap-3 rounded-mq-card border border-mq-border bg-mq-surface p-6 text-center shadow-sm">
+            <Loader2 className="h-8 w-8 animate-spin text-mq-primary" aria-hidden="true" />
+            <h1 className="text-lg font-bold text-mq-text">MathQuest ID</h1>
+            <p className="text-sm text-mq-muted">Memeriksa akses & kebijakan aplikasi...</p>
+          </section>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-mq-bg p-4">
-      <section className="w-full max-w-md rounded-mq-card border border-mq-border bg-mq-surface p-6 shadow-md">
+    <main className="flex min-h-screen items-center justify-center bg-mq-bg pt-safe pb-safe">
+      <div className="flex w-full justify-center p-4">
+        <section className="w-full max-w-md rounded-mq-card border border-mq-border bg-mq-surface p-6 shadow-md">
         <header className="mb-5 text-center">
           <h1 className="text-2xl font-bold text-mq-text">MathQuest ID</h1>
           <p className="mt-1 text-sm text-mq-muted">
@@ -569,7 +603,8 @@ export function StartupGateScreen({
             </button>
           </form>
         )}
-      </section>
+        </section>
+      </div>
 
       {recoveryModal && (
         <div
@@ -600,19 +635,30 @@ export function StartupGateScreen({
 
             <button
               type="button"
+              disabled={confirmingRecovery}
               onClick={() => void handleCopyRecoveryCode()}
-              className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-mq-border bg-mq-bg px-4 py-2 text-xs font-semibold text-mq-text ${buttonMinClass}`}
+              className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-mq-border bg-mq-bg px-4 py-2 text-xs font-semibold text-mq-text disabled:opacity-60 ${buttonMinClass}`}
             >
               <Copy className="h-4 w-4" aria-hidden="true" />
               {copiedCode ? 'Kode Disalin' : 'Salin Kode Pemulihan'}
             </button>
 
+            {recoveryError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-rose-300 bg-rose-50 p-3 text-left text-xs text-rose-800"
+              >
+                {recoveryError}
+              </div>
+            )}
+
             <button
               type="button"
+              disabled={confirmingRecovery}
               onClick={() => void handleConfirmRecoveryModal()}
-              className={`mt-3 w-full rounded-xl bg-mq-primary px-4 py-2.5 text-sm font-semibold text-mq-primary-fg ${buttonMinClass}`}
+              className={`mt-3 w-full rounded-xl bg-mq-primary px-4 py-2.5 text-sm font-semibold text-mq-primary-fg disabled:opacity-60 ${buttonMinClass}`}
             >
-              Saya Sudah Simpan Kode
+              {confirmingRecovery ? 'Menyimpan...' : 'Saya Sudah Simpan Kode'}
             </button>
           </div>
         </div>

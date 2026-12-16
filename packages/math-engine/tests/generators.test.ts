@@ -168,4 +168,25 @@ describe('@mathquest/math-engine procedural generators', () => {
     expect(evaluateAnswer(decimalQuestion, '0,5').isCorrect).toBe(true);
     expect(evaluateAnswer({ ...base, correctAnswer: '-2.75' }, '-2,75').isCorrect).toBe(true);
   });
+
+  it('always produces positive distance and speed for w10-c1-t2 word problems across seeds 1..30', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const battle = generateBossBattle('w10-c1', seed);
+      const wordQuestion = battle.find(
+        (q) => q.topicId === 'w10-c1-t2' && q.isWordProblem === true,
+      );
+      expect(wordQuestion).toBeDefined();
+      if (!wordQuestion) continue;
+
+      const speed = Number(wordQuestion.correctAnswer);
+      expect(Number.isFinite(speed)).toBe(true);
+      expect(speed).toBeGreaterThan(0);
+
+      const kmMatches = Array.from(wordQuestion.prompt.matchAll(/adalah\s+(-?\d+)\s+km/g));
+      expect(kmMatches).toHaveLength(2);
+      for (const match of kmMatches) {
+        expect(Number(match[1])).toBeGreaterThan(0);
+      }
+    }
+  });
 });
