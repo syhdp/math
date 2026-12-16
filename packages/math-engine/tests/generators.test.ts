@@ -140,4 +140,32 @@ describe('@mathquest/math-engine procedural generators', () => {
       }
     }
   });
+
+  it('uses pairwise distinct digits in w2-c1-t1 place-value numbers across seeds', () => {
+    for (const difficulty of [1, 2, 3] as const) {
+      for (let seed = 1; seed <= 50; seed++) {
+        const q = generateQuestion('w2-c1-t1', difficulty, seed);
+        const rawNumber = (q.promptKatex ?? '').replace(/[$.,\s]/g, '');
+        expect(rawNumber).toMatch(/^\d{3,4}$/);
+        const digits = rawNumber.split('');
+        expect(new Set(digits).size).toBe(digits.length);
+      }
+    }
+  });
+
+  it('accepts coordinate tuples without spaces while preserving comma-decimal normalization', () => {
+    const base = generateQuestion('w8-c2-t3', 1, 1);
+    expect(base.correctAnswer).toMatch(/^\(-?\d+,\s*-?\d+\)$/);
+    const noSpaceCoord = base.correctAnswer.replace(/\s+/g, '');
+    expect(evaluateAnswer(base, noSpaceCoord).isCorrect).toBe(true);
+
+    const coordQuestion = { ...base, correctAnswer: '(7, 3)' };
+    expect(evaluateAnswer(coordQuestion, '(7,3)').isCorrect).toBe(true);
+    expect(evaluateAnswer(coordQuestion, ' ( 7 , 3 ) ').isCorrect).toBe(true);
+    expect(evaluateAnswer(coordQuestion, '(7, 4)').isCorrect).toBe(false);
+
+    const decimalQuestion = { ...base, correctAnswer: '0.5' };
+    expect(evaluateAnswer(decimalQuestion, '0,5').isCorrect).toBe(true);
+    expect(evaluateAnswer({ ...base, correctAnswer: '-2.75' }, '-2,75').isCorrect).toBe(true);
+  });
 });

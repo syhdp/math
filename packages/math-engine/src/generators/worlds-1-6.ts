@@ -1,4 +1,4 @@
-import { pick, randInt } from '../prng.js';
+import { pick, randInt, shuffle } from '../prng.js';
 import {
   formatFraction,
   formatRawFraction,
@@ -177,10 +177,11 @@ export const GENERATORS_WORLDS_1_TO_6: Record<string, TopicGenerator> = {
 
   // ======================== DUNIA 2 ========================
   'w2-c1-t1': (ctx) => {
-    const thousands = ctx.difficulty === 1 ? 0 : randInt(ctx.rng, 1, 7);
-    const hundreds = randInt(ctx.rng, 1, 9);
-    const tens = randInt(ctx.rng, 1, 9);
-    const ones = randInt(ctx.rng, 1, 9);
+    const digits = shuffle(ctx.rng, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const thousands = ctx.difficulty === 1 ? 0 : digits[0];
+    const hundreds = digits[1];
+    const tens = digits[2];
+    const ones = digits[3];
     const num = thousands * 1000 + hundreds * 100 + tens * 10 + ones;
     const placeType = ctx.difficulty === 1 ? 'ratusan' : ctx.difficulty === 2 ? 'puluhan' : pick(ctx.rng, ['ratusan', 'ribuan'] as const);
     const targetDigit =
@@ -195,6 +196,7 @@ export const GENERATORS_WORLDS_1_TO_6: Record<string, TopicGenerator> = {
       distractors: [
         { value: `${targetDigit}`, feedback: `${targetDigit} hanya angka penyusunnya; perhatikan posisinya sebagai ${placeType}.` },
         { value: `${targetDigit * 10}`, feedback: 'Periksa kembali urutan satuan, puluhan, ratusan, ribuan dari kanan.' },
+        { value: `${targetDigit * 100}`, feedback: 'Posisi ratusan adalah digit ke-3 dari kanan.' },
         { value: `${targetDigit * 1000}`, feedback: 'Posisi ribuan adalah digit ke-4 dari kanan.' },
       ],
       fallbackChoices: [`${hundreds * 100}`, `${tens * 10}`, `${ones}`],

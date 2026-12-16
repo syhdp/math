@@ -35,12 +35,14 @@ export function generateQuestionInternal(
   });
 }
 
+const COORDINATE_TUPLE_RE = /^\(.*,.*\)$/;
+
 function normalizeAnswer(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/(\d),(\d)/g, '$1.$2')
-    .toLowerCase();
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  const decimalNormalized = COORDINATE_TUPLE_RE.test(collapsed)
+    ? collapsed
+    : collapsed.replace(/(\d),(\d)/g, '$1.$2');
+  return decimalNormalized.toLowerCase();
 }
 
 function compactAnswer(raw: string): string {
