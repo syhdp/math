@@ -11,7 +11,7 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "mathquest-db"
-database_id = "local-dev-mathquest-db"
+database_id = "5bc83347-c3d7-4e57-8a2b-e0c1d069a1d0"
 migrations_dir = "migrations"
 
 [vars]
